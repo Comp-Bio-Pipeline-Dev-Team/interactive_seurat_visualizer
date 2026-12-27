@@ -341,100 +341,183 @@ main_app_navbar <- navbarPage(
       sidebarPanel(
         width = 3,
         h4("Heatmap Settings"),
-        selectizeInput("hm_features", "Features (genes, select multiple)", choices = NULL, multiple = TRUE, options = list(
-          placeholder = 'Type gene names...'
-        )),
-        uiOutput("hm_group_by_ui"),
-        fluidRow(
-          column(6, uiOutput("hm_assay_ui")),
-          column(6, selectInput("hm_layer", "Layer", choices = c("data", "counts", "scale.data"), selected = "data"))
-        ),
-        selectInput("hm_scaling", "Scaling / Z-score",
-                    choices = c("Row Z-score (across all cells)" = "row",
-                                "None (Real Expression)" = "none"),
-                    selected = "row"),
-        numericInput("hm_max_cells", "Max cells per group (blank = all)", value = NA, min = 1, step = 50),
 
-        hr(),
-        h5("Ordering"),
-        uiOutput("hm_gene_order_ui"),
-        uiOutput("hm_group_order_ui"),
-
-        hr(),
-        h5("Expression Colors"),
-        selectInput("hm_color_source", "Color Source", choices = c("Default", "Palette", "Manual"), selected = "Default"),
-        conditionalPanel(
-          condition = "input.hm_color_source == 'Palette'",
-          selectInput("hm_palette", "Color Palette",
-                      choices = list(
-                        "Diverging" = c("RdBu", "RdYlBu", "RdYlGn", "Spectral"),
-                        "Continuous" = c("viridis", "plasma", "magma", "inferno", "cividis", "Blues", "Reds", "Greens"),
-                        "MetBrewer" = names(MetBrewer::MetPalettes)
-                      ),
-                      selected = "RdBu"),
-          checkboxInput("hm_reverse_palette", "Reverse Palette Order", value = FALSE)
-        ),
-        conditionalPanel(
-          condition = "input.hm_color_source == 'Manual'",
-          colourpicker::colourInput("hm_col_max", "Max color", value = "#B2182B"),
-          colourpicker::colourInput("hm_col_mid", "Mid color", value = "#FFFFFF"),
-          colourpicker::colourInput("hm_col_min", "Min color", value = "#2166AC"),
-          numericInput("hm_midpoint", "Midpoint value (centers color scale)", value = 0, step = 0.1)
-        ),
-
-        hr(),
-        h5("Gaps & Block Labels"),
-        uiOutput("hm_row_gaps_ui"),
-        uiOutput("hm_row_block_labels_ui"),
-        uiOutput("hm_col_gaps_ui"),
-        uiOutput("hm_col_block_labels_ui"),
-        numericInput("hm_gap_size", "Gap Size (mm)", value = 2, min = 0, max = 20, step = 0.5),
-
-        hr(),
-        h5("Group Annotation Bar"),
-        checkboxInput("hm_show_anno_bar", "Show Group Annotation Bar", value = TRUE),
-        conditionalPanel(
-          condition = "input.hm_show_anno_bar",
-          selectInput("hm_anno_color_source", "Annotation Color Source", choices = c("Default", "Palette", "Manual")),
-          conditionalPanel(
-            condition = "input.hm_anno_color_source == 'Palette'",
-            selectInput("hm_anno_palette", "Annotation Palette",
-                        choices = list(
-                          "Viridis" = c("viridis", "magma", "plasma", "inferno", "cividis"),
-                          "RColorBrewer" = c("Set1", "Set2", "Set3", "Dark2", "Paired", "Pastel1", "Accent"),
-                          "MetBrewer" = names(MetBrewer::MetPalettes)
-                        ))
+        # Always-open Data & Orientation section
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-data').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-down", style = "margin-right: 5px;"),
+              "Data & Scaling"
+            )
           ),
-          conditionalPanel(
-            condition = "input.hm_anno_color_source == 'Manual'",
-            uiOutput("hm_manual_color_ui")
+          tags$div(id = "hm-acc-data", class = "panel-collapse collapse in",
+            tags$div(class = "panel-body",
+              selectizeInput("hm_features", "Features (genes, select multiple)", choices = NULL, multiple = TRUE, options = list(
+                placeholder = 'Type gene names...'
+              )),
+              uiOutput("hm_group_by_ui"),
+              fluidRow(
+                column(6, uiOutput("hm_assay_ui")),
+                column(6, selectInput("hm_layer", "Layer", choices = c("data", "counts", "scale.data"), selected = "data"))
+              ),
+              selectInput("hm_scaling", "Scaling / Z-score",
+                          choices = c("Row Z-score (across all cells)" = "row",
+                                      "None (Real Expression)" = "none"),
+                          selected = "row"),
+              checkboxInput("hm_flip", "Flip to Horizontal", value = FALSE),
+              numericInput("hm_max_cells", "Max cells per group (blank = all)", value = NA, min = 1, step = 50)
+            )
           )
         ),
 
-        hr(),
-        h5("Fonts"),
-        fluidRow(
-          column(6, numericInput("hm_font_size", "Gene Font Size", value = 10, min = 4, max = 24)),
-          column(6, numericInput("hm_group_font_size", "Group Font Size", value = 10, min = 4, max = 24))
+        # Collapsible Accordion: Ordering
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-ordering').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-right", style = "margin-right: 5px;"),
+              "Ordering"
+            )
+          ),
+          tags$div(id = "hm-acc-ordering", class = "panel-collapse collapse",
+            tags$div(class = "panel-body",
+              uiOutput("hm_gene_order_ui"),
+              uiOutput("hm_group_order_ui")
+            )
+          )
         ),
-        numericInput("hm_legend_font_size", "Legend Font Size", value = 10, min = 4, max = 24),
 
-        hr(),
-        h5("Export"),
-        selectInput("hm_export_format", "Format", choices = c("png", "pdf", "jpg", "svg"), selected = "png"),
-        fluidRow(
-          column(6, numericInput("hm_width", "Width (in)", value = 12, min = 1, max = 50)),
-          column(6, numericInput("hm_height", "Height (in)", value = 10, min = 1, max = 50))
+        # Collapsible Accordion: Expression Colors
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-colors').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-right", style = "margin-right: 5px;"),
+              "Expression Colors"
+            )
+          ),
+          tags$div(id = "hm-acc-colors", class = "panel-collapse collapse",
+            tags$div(class = "panel-body",
+              selectInput("hm_color_source", "Color Source", choices = c("Default", "Palette", "Manual"), selected = "Default"),
+              conditionalPanel(
+                condition = "input.hm_color_source == 'Palette'",
+                selectInput("hm_palette", "Color Palette",
+                            choices = list(
+                              "Diverging" = c("RdBu", "RdYlBu", "RdYlGn", "Spectral"),
+                              "Continuous" = c("viridis", "plasma", "magma", "inferno", "cividis", "Blues", "Reds", "Greens"),
+                              "MetBrewer" = names(MetBrewer::MetPalettes)
+                            ),
+                            selected = "RdBu"),
+                checkboxInput("hm_reverse_palette", "Reverse Palette Order", value = FALSE)
+              ),
+              conditionalPanel(
+                condition = "input.hm_color_source == 'Manual'",
+                colourpicker::colourInput("hm_col_max", "Max color", value = "#B2182B"),
+                colourpicker::colourInput("hm_col_mid", "Mid color", value = "#FFFFFF"),
+                colourpicker::colourInput("hm_col_min", "Min color", value = "#2166AC"),
+                numericInput("hm_midpoint", "Midpoint value (centers color scale)", value = 0, step = 0.1)
+              )
+            )
+          )
         ),
-        conditionalPanel(
-          condition = "input.hm_export_format == 'png' || input.hm_export_format == 'jpg'",
-          numericInput("hm_dpi", "DPI", value = 300, min = 72, max = 600, step = 50)
+
+        # Collapsible Accordion: Gaps, Block Labels & Group Annotation
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-gaps').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-right", style = "margin-right: 5px;"),
+              "Gaps, Labels & Annotation"
+            )
+          ),
+          tags$div(id = "hm-acc-gaps", class = "panel-collapse collapse",
+            tags$div(class = "panel-body",
+              uiOutput("hm_row_gaps_ui"),
+              checkboxInput("hm_show_row_block_labels", "Show Gene Block Labels", value = FALSE),
+              conditionalPanel(
+                condition = "input.hm_show_row_block_labels",
+                uiOutput("hm_row_block_labels_ui")
+              ),
+              uiOutput("hm_col_gaps_ui"),
+              checkboxInput("hm_show_col_block_labels", "Show Group Block Labels", value = FALSE),
+              conditionalPanel(
+                condition = "input.hm_show_col_block_labels",
+                uiOutput("hm_col_block_labels_ui")
+              ),
+              numericInput("hm_gap_size", "Gap Size (mm)", value = 2, min = 0, max = 20, step = 0.5),
+              hr(),
+              h5("Group Annotation Bar"),
+              checkboxInput("hm_show_anno_bar", "Show Group Annotation Bar", value = TRUE),
+              conditionalPanel(
+                condition = "input.hm_show_anno_bar",
+                checkboxInput("hm_show_anno_label", "Show Annotation Bar Label", value = TRUE),
+                selectInput("hm_anno_color_source", "Annotation Color Source", choices = c("Default", "Palette", "Manual")),
+                conditionalPanel(
+                  condition = "input.hm_anno_color_source == 'Palette'",
+                  selectInput("hm_anno_palette", "Annotation Palette",
+                              choices = list(
+                                "Viridis" = c("viridis", "magma", "plasma", "inferno", "cividis"),
+                                "RColorBrewer" = c("Set1", "Set2", "Set3", "Dark2", "Paired", "Pastel1", "Accent"),
+                                "MetBrewer" = names(MetBrewer::MetPalettes)
+                              ))
+                ),
+                conditionalPanel(
+                  condition = "input.hm_anno_color_source == 'Manual'",
+                  uiOutput("hm_manual_color_ui")
+                )
+              )
+            )
+          )
         ),
-        downloadButton("download_hm", "Download Heatmap", class = "btn-success btn-block")
+
+        # Collapsible Accordion: Size & Fonts
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-size').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-right", style = "margin-right: 5px;"),
+              "Size & Fonts"
+            )
+          ),
+          tags$div(id = "hm-acc-size", class = "panel-collapse collapse",
+            tags$div(class = "panel-body",
+              numericInput("hm_cell_size", "Gene Cell Size (px)", value = 30, min = 8, max = 150, step = 5),
+              fluidRow(
+                column(6, numericInput("hm_plot_width", "Plot Width (px, blank=auto)", value = NA, min = 300, max = 4000, step = 50)),
+                column(6, numericInput("hm_plot_height", "Plot Height (px, blank=auto)", value = NA, min = 300, max = 4000, step = 50))
+              ),
+              fluidRow(
+                column(6, numericInput("hm_font_size", "Gene Font Size", value = 10, min = 4, max = 24)),
+                column(6, numericInput("hm_group_font_size", "Group Font Size", value = 10, min = 4, max = 24))
+              ),
+              numericInput("hm_legend_font_size", "Legend Font Size", value = 10, min = 4, max = 24)
+            )
+          )
+        ),
+
+        # Collapsible Accordion: Export
+        tags$div(class = "panel panel-default",
+          tags$div(class = "panel-heading", style = "cursor: pointer;", onclick = "$('#hm-acc-export').collapse('toggle')",
+            tags$h5(class = "panel-title",
+              tags$i(class = "glyphicon glyphicon-chevron-right", style = "margin-right: 5px;"),
+              "Export"
+            )
+          ),
+          tags$div(id = "hm-acc-export", class = "panel-collapse collapse",
+            tags$div(class = "panel-body",
+              selectInput("hm_export_format", "Format", choices = c("png", "pdf", "jpg", "svg"), selected = "png"),
+              fluidRow(
+                column(6, numericInput("hm_width", "Width (in)", value = 12, min = 1, max = 50)),
+                column(6, numericInput("hm_height", "Height (in)", value = 10, min = 1, max = 50))
+              ),
+              conditionalPanel(
+                condition = "input.hm_export_format == 'png' || input.hm_export_format == 'jpg'",
+                numericInput("hm_dpi", "DPI", value = 300, min = 72, max = 600, step = 50)
+              ),
+              downloadButton("download_hm", "Download Heatmap", class = "btn-success btn-block")
+            )
+          )
+        )
       ),
       mainPanel(
         width = 9,
-        plotOutput("heatmap_plot", height = "800px")
+        div(style = "overflow: auto;", plotOutput("heatmap_plot", height = "auto", width = "auto"))
       )
     )
   )
@@ -1375,9 +1458,13 @@ server <- function(input, output, session) {
         col_gaps_after = col_gaps,
         row_block_labels = row_block_labels,
         col_block_labels = col_block_labels,
+        show_row_block_labels = isTRUE(input$hm_show_row_block_labels),
+        show_col_block_labels = isTRUE(input$hm_show_col_block_labels),
         gap_size = if (!is.null(input$hm_gap_size) && !is.na(input$hm_gap_size)) input$hm_gap_size else 2,
         show_anno_bar = isTRUE(input$hm_show_anno_bar),
+        show_anno_label = isTRUE(input$hm_show_anno_label),
         anno_colors = anno_cols,
+        flip = isTRUE(input$hm_flip),
         gene_font_size = if (!is.null(input$hm_font_size)) input$hm_font_size else 10,
         group_font_size = if (!is.null(input$hm_group_font_size)) input$hm_group_font_size else 10,
         legend_font_size = if (!is.null(input$hm_legend_font_size)) input$hm_legend_font_size else 10
@@ -1391,6 +1478,28 @@ server <- function(input, output, session) {
 
   output$heatmap_plot <- renderPlot({
     heatmap_plot_reactive()
+  },
+  width = function() {
+    w_in <- input$hm_plot_width
+    if (!is.null(w_in) && !is.na(w_in) && w_in >= 200) return(as.numeric(w_in))
+    cell_sz <- if (!is.null(input$hm_cell_size) && !is.na(input$hm_cell_size)) as.numeric(input$hm_cell_size) else 30
+    if (isTRUE(input$hm_flip)) {
+      n_g <- length(hm_ordered_genes())
+      return(max(600, n_g * cell_sz + 250))
+    }
+    cw <- session$clientData$output_heatmap_plot_width
+    if (is.null(cw) || is.na(cw) || cw < 300) 900 else cw
+  },
+  height = function() {
+    h_in <- input$hm_plot_height
+    if (!is.null(h_in) && !is.na(h_in) && h_in >= 200) return(as.numeric(h_in))
+    cell_sz <- if (!is.null(input$hm_cell_size) && !is.na(input$hm_cell_size)) as.numeric(input$hm_cell_size) else 30
+    if (isTRUE(input$hm_flip)) {
+      return(700)
+    }
+    n_g <- length(hm_ordered_genes())
+    if (n_g == 0) return(500)
+    max(400, n_g * cell_sz + 200)
   })
 
   output$download_hm <- downloadHandler(

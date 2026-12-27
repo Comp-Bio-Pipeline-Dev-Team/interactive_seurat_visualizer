@@ -4,8 +4,10 @@
 # Custom ggplot2-based per-cell heatmap for Seurat objects (v3, v4, v5).
 # Supports gene Z-scoring across all cells, manual gene/group ordering,
 # row/column gaps with editable block labels, Min/Mid/Max diverging color
-# scales with configurable midpoint, group annotation bar, and optional
-# per-group cell downsampling.
+# scales with configurable midpoint, group annotation bar, horizontal/vertical
+# orientation, and optional per-group cell downsampling.
+# Rendered as a single ggplot2 object (no patchwork) for full compatibility
+# with ggplot2 4.x.
 # ============================================================================
 
 #' Plot per-cell expression heatmap
@@ -28,14 +30,18 @@
 #' @param col_gaps_after Character vector of group names after which to insert a column gap
 #' @param row_block_labels Optional character vector of labels for row blocks
 #' @param col_block_labels Optional character vector of labels for column blocks
+#' @param show_row_block_labels Logical, show row block label strips when row gaps exist (default: FALSE)
+#' @param show_col_block_labels Logical, show column block label strips when column gaps exist (default: FALSE)
 #' @param gap_size Numeric gap spacing in mm (default: 2)
-#' @param show_anno_bar Logical, show top group color annotation bar (default: TRUE)
+#' @param show_anno_bar Logical, show group color annotation bar (default: TRUE)
+#' @param show_anno_label Logical, show axis label for the group annotation bar (default: TRUE)
 #' @param anno_colors Optional named character vector of colors for groups
+#' @param flip Logical, flip heatmap to horizontal (genes on x-axis, groups on y-axis; default: FALSE)
 #' @param gene_font_size Numeric font size for gene labels (default: 10)
 #' @param group_font_size Numeric font size for group labels (default: 10)
 #' @param legend_font_size Numeric font size for legend text/titles (default: 10)
 #'
-#' @return ggplot / patchwork object
+#' @return ggplot object
 #' @export
 plot_heatmap <- function(obj,
                          features,
@@ -55,9 +61,13 @@ plot_heatmap <- function(obj,
                          col_gaps_after = NULL,
                          row_block_labels = NULL,
                          col_block_labels = NULL,
+                         show_row_block_labels = FALSE,
+                         show_col_block_labels = FALSE,
                          gap_size = 2,
                          show_anno_bar = TRUE,
+                         show_anno_label = TRUE,
                          anno_colors = NULL,
+                         flip = FALSE,
                          gene_font_size = 10,
                          group_font_size = 10,
                          legend_font_size = 10) {
@@ -184,26 +194,51 @@ plot_heatmap <- function(obj,
   row_lbl_map <- resolve_labels(row_block_labels, n_row_blocks, "Gene Block")
   col_lbl_map <- resolve_labels(col_block_labels, n_col_blocks, "Group Block")
 
-  has_row_strips <- n_row_blocks > 1 || any(nzchar(trimws(row_lbl_map)))
-  has_col_strips <- n_col_blocks > 1 || any(nzchar(trimws(col_lbl_map)))
+  has_row_strips <- isTRUE(show_row_block_labels) && any(nzchar(trimws(row_lbl_map)))
+  has_col_strips <- isTRUE(show_col_block_labels) && any(nzchar(trimws(col_lbl_map)))
 
-  # Map each selected cell to its group and column block
-  cell_groups <- factor(rep(ordered_groups, times = group_counts), levels = ordered_groups)
+  # Row block levels (prepend "0" for the group annotation bar when enabled)
+  row_block_levels <- as.character(seq_len(n_row_blocks))
+  anno_row_label <- grp_label
+  if (anno_row_label %in% ordered_genes) {
+    anno_row_label <- paste0(grp_label, " ")
+  }
+
+  is_flipped <- isTRUE(flip)
+  if (isTRUE(show_anno_bar)) {
+    row_block_levels <- c("0", row_block_levels)
+    row_lbl_map <- c("0" = "", row_lbl_map)
+    gene_levels <- if (is_flipped) c(anno_row_label, ordered_genes) else c(rev(ordered_genes), anno_row_label)
+  } else {
+    gene_levels <- if (is_flipped) ordered_genes else rev(ordered_genes)
+  }
+
+  # Map each selected cell to its column block
   cell_col_block <- factor(rep(col_block_by_grp, times = group_counts),
                            levels = as.character(seq_len(n_col_blocks)))
 
-  # Compute x-axis midpoint for each group (used for group labels along the x-axis)
+  # Compute cell positions and group ranges/midpoints
+  # When flipped (horizontal), reverse cell coordinates so group 1 sits at the top of the y-axis
   cum_ends <- cumsum(group_counts)
   cum_starts <- c(1L, head(cum_ends, -1L) + 1L)
-  group_mids <- (cum_starts + cum_ends) / 2
+  if (is_flipped) {
+    cell_coords <- rev(seq_len(n_cells))
+    grp_min <- n_cells - cum_ends + 1L
+    grp_max <- n_cells - cum_starts + 1L
+  } else {
+    cell_coords <- seq_len(n_cells)
+    grp_min <- cum_starts
+    grp_max <- cum_ends
+  }
+  group_mids <- (grp_min + grp_max) / 2
 
   # Build long data frame for heatmap tiles
   sub_mat <- mat[, selected_idx, drop = FALSE]
   df <- data.frame(
-    gene = factor(rep(ordered_genes, times = n_cells), levels = rev(ordered_genes)),
-    cell_pos = rep(seq_len(n_cells), each = n_genes),
+    gene = factor(rep(ordered_genes, times = n_cells), levels = gene_levels),
+    cell_pos = rep(cell_coords, each = n_genes),
     value = as.numeric(sub_mat),
-    row_block = factor(rep(row_block_id, times = n_cells), levels = as.character(seq_len(n_row_blocks))),
+    row_block = factor(rep(as.character(row_block_id), times = n_cells), levels = row_block_levels),
     col_block = factor(rep(as.character(cell_col_block), each = n_genes),
                        levels = as.character(seq_len(n_col_blocks)))
   )
@@ -256,88 +291,146 @@ plot_heatmap <- function(obj,
     }
   }
 
-  # Main heatmap plot
-  p_heat <- ggplot2::ggplot(df, ggplot2::aes(x = cell_pos, y = gene, fill = value)) +
-    ggplot2::geom_raster() +
-    fill_scale +
-    ggplot2::scale_x_continuous(
-      breaks = group_mids,
-      labels = ordered_groups,
-      expand = c(0, 0)
-    ) +
-    ggplot2::scale_y_discrete(expand = c(0, 0)) +
-    ggplot2::facet_grid(
-      row_block ~ col_block,
-      scales = "free",
-      space = "free",
-      labeller = ggplot2::labeller(row_block = row_lbl_map, col_block = col_lbl_map)
-    ) +
+  # Build axis label map for discrete gene axis (blank out annotation bar label if requested)
+  gene_axis_labels <- stats::setNames(gene_levels, gene_levels)
+  if (isTRUE(show_anno_bar) && !isTRUE(show_anno_label)) {
+    gene_axis_labels[[anno_row_label]] <- ""
+  }
+
+  # Main single-ggplot heatmap (swap x/y and facets directly when flipped so free-space facets work)
+  if (is_flipped) {
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = gene, y = cell_pos, fill = value)) +
+      ggplot2::geom_raster() +
+      fill_scale +
+      ggplot2::scale_x_discrete(labels = gene_axis_labels, expand = c(0, 0)) +
+      ggplot2::scale_y_continuous(
+        breaks = group_mids,
+        labels = ordered_groups,
+        expand = c(0, 0)
+      ) +
+      ggplot2::facet_grid(
+        col_block ~ row_block,
+        scales = "free",
+        space = "free",
+        labeller = ggplot2::labeller(col_block = col_lbl_map, row_block = row_lbl_map)
+      )
+    has_top_strips <- has_row_strips
+    has_right_strips <- has_col_strips
+    x_text_size <- gene_font_size
+    y_text_size <- group_font_size
+    top_strip_size <- gene_font_size
+    right_strip_size <- group_font_size
+  } else {
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = cell_pos, y = gene, fill = value)) +
+      ggplot2::geom_raster() +
+      fill_scale +
+      ggplot2::scale_x_continuous(
+        breaks = group_mids,
+        labels = ordered_groups,
+        expand = c(0, 0)
+      ) +
+      ggplot2::scale_y_discrete(labels = gene_axis_labels, expand = c(0, 0)) +
+      ggplot2::facet_grid(
+        row_block ~ col_block,
+        scales = "free",
+        space = "free",
+        labeller = ggplot2::labeller(row_block = row_lbl_map, col_block = col_lbl_map)
+      )
+    has_top_strips <- has_col_strips
+    has_right_strips <- has_row_strips
+    x_text_size <- group_font_size
+    y_text_size <- gene_font_size
+    top_strip_size <- group_font_size
+    right_strip_size <- gene_font_size
+  }
+
+  p <- p +
     ggplot2::labs(x = NULL, y = NULL) +
     ggplot2::theme_minimal() +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
       panel.background = ggplot2::element_rect(fill = "white", colour = NA),
       plot.background = ggplot2::element_rect(fill = "white", colour = NA),
-      panel.spacing = ggplot2::unit(gap_size, "mm"),
-      axis.text.y = ggplot2::element_text(size = gene_font_size, color = "black"),
-      axis.text.x = ggplot2::element_text(size = group_font_size, color = "black", angle = 45, hjust = 1),
+      panel.spacing = grid::unit(as.numeric(gap_size), "mm"),
+      axis.text.y = ggplot2::element_text(size = y_text_size, color = "black"),
+      axis.text.x = ggplot2::element_text(size = x_text_size, color = "black", angle = 45, hjust = 1),
       axis.ticks.x = ggplot2::element_blank(),
       axis.ticks.y = ggplot2::element_blank(),
       legend.text = ggplot2::element_text(size = legend_font_size),
       legend.title = ggplot2::element_text(size = legend_font_size, face = "bold"),
       strip.background = ggplot2::element_rect(fill = "#ecf0f1", colour = NA),
-      strip.text.y = if (has_row_strips) ggplot2::element_text(size = gene_font_size, face = "bold", angle = 0) else ggplot2::element_blank(),
-      strip.text.x = if (!isTRUE(show_anno_bar) && has_col_strips) ggplot2::element_text(size = group_font_size, face = "bold") else ggplot2::element_blank()
+      strip.text.y = if (has_right_strips) ggplot2::element_text(size = right_strip_size, face = "bold", angle = 0) else ggplot2::element_blank(),
+      strip.text.x = if (has_top_strips) ggplot2::element_text(size = top_strip_size, face = "bold") else ggplot2::element_blank()
     )
 
-  if (!has_row_strips) {
-    p_heat <- p_heat + ggplot2::theme(strip.background.y = ggplot2::element_blank())
+  if (!has_right_strips) {
+    p <- p + ggplot2::theme(strip.background.y = ggplot2::element_blank())
   }
-  if (isTRUE(show_anno_bar) || !has_col_strips) {
-    p_heat <- p_heat + ggplot2::theme(strip.background.x = ggplot2::element_blank())
-  }
-
-  if (!isTRUE(show_anno_bar)) {
-    return(p_heat)
+  if (!has_top_strips) {
+    p <- p + ggplot2::theme(strip.background.x = ggplot2::element_blank())
   }
 
-  # Top group annotation color bar aligned to the same column blocks & gaps
-  anno_df <- data.frame(
-    cell_pos = seq_len(n_cells),
-    y = 1,
-    group = cell_groups,
-    col_block = cell_col_block
-  )
+  # Add group annotation color bar in row_block "0" as solid full-size tiles
+  # Uses direct hex fill (so it does not conflict with the continuous expression fill scale)
+  # plus an invisible color-mapped point layer to generate the Group legend.
+  if (isTRUE(show_anno_bar)) {
+    if (!is.null(anno_colors)) {
+      group_hex_map <- stats::setNames(
+        vapply(ordered_groups, function(g) {
+          if (g %in% names(anno_colors) && !is.na(anno_colors[[g]])) anno_colors[[g]] else "#808080"
+        }, character(1)),
+        ordered_groups
+      )
+    } else {
+      group_hex_map <- stats::setNames(scales::hue_pal()(length(ordered_groups)), ordered_groups)
+    }
 
-  p_anno <- ggplot2::ggplot(anno_df, ggplot2::aes(x = cell_pos, y = y, fill = group)) +
-    ggplot2::geom_raster() +
-    ggplot2::scale_x_continuous(expand = c(0, 0)) +
-    ggplot2::scale_y_continuous(expand = c(0, 0)) +
-    ggplot2::facet_grid(
-      . ~ col_block,
-      scales = "free_x",
-      space = "free_x",
-      labeller = ggplot2::labeller(col_block = col_lbl_map)
-    ) +
-    ggplot2::labs(x = NULL, y = NULL, fill = grp_label) +
-    ggplot2::theme_void() +
-    ggplot2::theme(
-      panel.spacing.x = ggplot2::unit(gap_size, "mm"),
-      plot.margin = ggplot2::margin(t = 2, r = 5, b = 1, l = 5),
-      legend.text = ggplot2::element_text(size = legend_font_size),
-      legend.title = ggplot2::element_text(size = legend_font_size, face = "bold"),
-      strip.background.x = if (has_col_strips) ggplot2::element_rect(fill = "#ecf0f1", colour = NA) else ggplot2::element_blank(),
-      strip.text.x = if (has_col_strips) ggplot2::element_text(size = group_font_size, face = "bold", margin = ggplot2::margin(b = 3, t = 3)) else ggplot2::element_blank()
+    anno_df <- data.frame(
+      mid = group_mids,
+      span = group_counts,
+      gene = factor(rep(anno_row_label, length(ordered_groups)), levels = gene_levels),
+      group = factor(ordered_groups, levels = ordered_groups),
+      hex_color = unname(group_hex_map[ordered_groups]),
+      row_block = factor(rep("0", length(ordered_groups)), levels = row_block_levels),
+      col_block = factor(as.character(col_block_by_grp), levels = as.character(seq_len(n_col_blocks)))
     )
 
-  if (!is.null(anno_colors)) {
-    p_anno <- p_anno + ggplot2::scale_fill_manual(values = anno_colors, name = grp_label)
+    if (is_flipped) {
+      p <- p +
+        ggplot2::geom_tile(
+          data = anno_df,
+          ggplot2::aes(x = gene, y = mid, width = 0.28, height = span),
+          fill = anno_df$hex_color,
+          color = NA,
+          inherit.aes = FALSE
+        ) +
+        ggplot2::geom_point(
+          data = anno_df,
+          ggplot2::aes(x = gene, y = mid, color = group),
+          alpha = 0,
+          inherit.aes = FALSE
+        )
+    } else {
+      p <- p +
+        ggplot2::geom_tile(
+          data = anno_df,
+          ggplot2::aes(x = mid, y = gene, width = span, height = 0.28),
+          fill = anno_df$hex_color,
+          color = NA,
+          inherit.aes = FALSE
+        ) +
+        ggplot2::geom_point(
+          data = anno_df,
+          ggplot2::aes(x = mid, y = gene, color = group),
+          alpha = 0,
+          inherit.aes = FALSE
+        )
+    }
+
+    p <- p +
+      ggplot2::scale_color_manual(values = group_hex_map, name = grp_label) +
+      ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(alpha = 1, shape = 15, size = 5)))
   }
 
-  # Combine annotation bar and heatmap with aligned panels and collected legends
-  p_heat <- p_heat + ggplot2::theme(plot.margin = ggplot2::margin(t = 1, r = 5, b = 5, l = 5))
-  combined <- patchwork::wrap_plots(p_anno, p_heat, ncol = 1, heights = c(0.05, 0.95)) +
-    patchwork::plot_layout(guides = "collect")
-
-  return(combined)
+  return(p)
 }
