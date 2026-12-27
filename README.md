@@ -4,12 +4,18 @@ A comprehensive R Shiny application for interactive visualization and analysis o
 
 ## Features
 
-### Visualization
-- **4-Plot Grid**: Independent settings for each plot with click-to-activate controls
+### Visualization Tab
+- **5-Plot Layout**: 2×2 grid (Plots 1–4) plus a full-width **Plot 5 (Wide)** for plots with many features, with independent settings and click-to-activate controls
 - **Plot Types**: DimPlot, FeaturePlot, ViolinPlot, DotPlot, ClusterDistrBar
-- **SCpubr Integration**: Publication-ready plots with customizable aesthetics
-- **Color Palettes**: Viridis, RColorBrewer, MetBrewer, or manual color selection
-- **Interactive Controls**: Point size, orientation, split.by, group.by
+- **Color Palettes & Manual Controls**: Viridis, RColorBrewer, MetBrewer (with reverse ordering), auto-updating manual group colors, and DotPlot Min/Mid/Max diverging color scale with configurable midpoint
+- **Ordering & Aesthetics**: Drag-and-drop group, legend, and feature ordering; X/Y axes toggle for DimPlot/FeaturePlot; cluster name labels for DimPlot; violin plots trimmed to data range (starting at 0 for non-negative layers); orientation flip
+- **Data Hygiene**: Automatically drops unused (0-cell) factor levels from metadata and active identities on upload
+
+### Heatmap Tab
+- **Per-Cell Expression Heatmap**: Real-time updating single full-width heatmap with per-gene Z-score across all cells as the default (or unscaled expression)
+- **Ordering & Gaps**: Drag-and-drop gene and group ordering, customizable row/column gaps with optional editable block labels, and a slim group annotation color bar (with optional label toggle)
+- **Colors & Layout**: Default, Palette, or Manual Min/Mid/Max diverging gradient with configurable midpoint; horizontal/vertical flip toggle; gene cell size and plot width/height controls; optional per-group cell downsampling
+- **Organized Sidebar & Export**: Collapsible accordion sections and export to PNG, PDF, JPG, or SVG with customizable dimensions and DPI
 
 ### File Support
 - Seurat objects (`.rds`)
@@ -58,21 +64,24 @@ See [`docs/QUICKSTART.md`](docs/QUICKSTART.md) and [`docs/DOCKER_COMMANDS.md`](d
 ### 2. Visualization Tab
 
 #### Configure Plots
-- Use the sidebar tabs: **Plot 1**, **Plot 2**, **Plot 3**, **Plot 4**
+- Use the sidebar tabs: **Plot 1**, **Plot 2**, **Plot 3**, **Plot 4**, and **Plot 5 (Wide)**
 - Each plot has independent settings:
   - **Plot Type**: Choose from DimPlot, FeaturePlot, ViolinPlot, DotPlot, ClusterDistrBar
   - **Features**: Type to search genes or metadata (autocomplete enabled)
-  - **Grouping**: Select metadata columns for grouping/splitting
-  - **Colors**: Choose Default, Palette, or Manual colors
-  - **Style**: Toggle between Standard Seurat and SCpubr styles
+  - **Grouping & Ordering**: Select metadata columns for grouping and drag-and-drop to reorder groups, legends, or DotPlot features
+  - **Colors**: Choose Default, Palette (with reverse order), or auto-updating Manual colors (including Min/Mid/Max + midpoint for DotPlot)
+  - **Axes & Labels**: Toggle X/Y axes on/off for DimPlot/FeaturePlot, toggle cluster name labels on DimPlot, and customize axis/title sizes
 
 #### Interactive Features
 - **Click any plot** to jump to its settings tab
 - **Active plot** is highlighted with a bold border
-- **Preview plot** in Subsetting tab shows your full dataset
 
-### 3. Export Tab
-- Choose target (single plot or all 4 plots)
+### 3. Heatmap Tab
+- Select genes and a grouping metadata column under **Data & Scaling** (updates in real time)
+- Expand collapsible sections (**Ordering**, **Expression Colors**, **Gaps, Labels & Annotation**, **Size & Fonts**, **Export**) to customize and download
+
+### 4. Export Tab (Visualization)
+- Choose target (single plot 1–5 or All Plots)
 - Select format (PNG, PDF, JPG)
 - Set dimensions
 - Download
@@ -110,6 +119,7 @@ interactive_seurat_visualizer/
 ├── plot_feature.R                # FeaturePlot module
 ├── plot_violin.R                 # ViolinPlot module
 ├── plot_dot.R                    # DotPlot module
+├── plot_heatmap.R                # Per-cell Heatmap module
 ├── plot_cluster_distribution.R   # ClusterDistrBar module
 ├── ui_landing_page.R             # Landing page UI
 ├── server_landing_page.R         # Landing page server logic
