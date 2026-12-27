@@ -78,7 +78,8 @@ plot_dimension_reduction <- function(obj,
                                     pt_size = 1,
                                     title = NULL,
                                     show_legend = TRUE,
-                                    flip = FALSE) {
+                                    flip = FALSE,
+                                    label_clusters = FALSE) {
   
   # Validate inputs
   if (!inherits(obj, "Seurat")) {
@@ -151,6 +152,15 @@ plot_dimension_reduction <- function(obj,
   # Add faceting if split_by is specified
   if (!is.null(split_by)) {
     p <- p + ggplot2::facet_wrap(~ split, ncol = 2)
+  }
+  
+  # Label cluster names at the median position of each group's cells
+  if (isTRUE(label_clusters)) {
+    keys <- if (!is.null(split_by)) list(plot_df$group, plot_df$split) else list(plot_df$group)
+    centers <- stats::aggregate(plot_df[, c("dim1", "dim2")], by = stats::setNames(keys, if (!is.null(split_by)) c("group", "split") else "group"), FUN = stats::median)
+    centers$group <- as.character(centers$group)
+    p <- p + ggplot2::geom_text(data = centers, ggplot2::aes(x = dim1, y = dim2, label = group),
+                                inherit.aes = FALSE, color = "black", fontface = "bold", size = 4)
   }
   
   # Add title if specified

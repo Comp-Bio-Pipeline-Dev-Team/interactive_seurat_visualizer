@@ -110,28 +110,20 @@ get_all_palette_names <- function() {
 get_manual_colors_from_inputs <- function(input, ns, levels, named = FALSE) {
   if (length(levels) == 0) return(NULL)
   
-  # Take dependency on all Apply buttons
-  # We use sapply but we just evaluate them to register the reactive dependency
-  # When any apply button is clicked, this block invalidates and redraws the plot
-  sapply(levels, function(level) {
-    apply_btn <- input[[ns(paste0("apply_color_", make.names(level)))]]
-  })
+  # Colors update automatically as pickers / text boxes change (Shiny debounces text input)
+  valid_color <- function(x) {
+    tryCatch({ grDevices::col2rgb(x); TRUE }, error = function(e) FALSE)
+  }
   
-  # Both HTML5 Color Picker and Text Field are provided side-by-side
-  # We prioritize the Text Field if user explicitly typed a color, else use the color picker value
+  # Both HTML5 Color Picker and Text Field are provided side-by-side.
+  # The picker writes its value into the text field, so the text field is the source of truth.
   colors <- sapply(levels, function(level) {
     safe_l <- make.names(level)
     text_id <- ns(paste0("col_text_", safe_l))
-    picker_id <- ns(paste0("col_picker_", safe_l))
     
-    # Isolate inputs so dragging the color wheel doesn't freeze the app by triggering 100 redraws
-    col_text <- isolate(input[[text_id]])
-    col_picker <- isolate(input[[picker_id]])
-    
-    if (!is.null(col_text) && trimws(col_text) != "") {
+    col_text <- input[[text_id]]
+    if (!is.null(col_text) && trimws(col_text) != "" && valid_color(trimws(col_text))) {
       trimws(col_text)
-    } else if (!is.null(col_picker)) {
-      col_picker
     } else {
       "gray"
     }

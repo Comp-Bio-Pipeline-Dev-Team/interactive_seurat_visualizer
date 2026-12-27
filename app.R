@@ -685,7 +685,8 @@ server <- function(input, output, session) {
           pt_size = pt_size,
           title = if(isTruthy(title)) title else NULL,
           show_legend = show_legend,
-          flip = flip
+          flip = flip,
+          label_clusters = isTRUE(input[[ns("label_clusters")]])
         )
       }
       
@@ -735,7 +736,13 @@ server <- function(input, output, session) {
       params <- validate_dot_plot_params(input, ns, obj)
       if (!is.null(params)) {
         # For continuous scales, use first/last (or middle for diverging)
-        dot_colors <- if(!is.null(colors) && length(colors) >= 2) {
+        dot_midpoint <- 0
+        manual_dot <- identical(input[[ns("color_source")]], "Manual") && !is.null(input[[ns("dot_col_max")]])
+        dot_colors <- if (manual_dot) {
+          m <- input[[ns("dot_midpoint")]]
+          if (!is.null(m) && !is.na(m)) dot_midpoint <- m
+          c(input[[ns("dot_col_min")]], input[[ns("dot_col_mid")]], input[[ns("dot_col_max")]])
+        } else if(!is.null(colors) && length(colors) >= 2) {
           is_diverging <- !is.null(input[[ns("color_source")]]) && 
                           input[[ns("color_source")]] == "Palette" &&
                           !is.null(input[[ns("palette_name")]]) &&
@@ -760,7 +767,9 @@ server <- function(input, output, session) {
           colors = dot_colors,
           title = if(isTruthy(title)) title else NULL,
           show_legend = show_legend,
-          flip = flip
+          flip = flip,
+          feature_order = input[[ns("feature_order")]],
+          midpoint = dot_midpoint
         )
       }
     }
@@ -957,6 +966,8 @@ server <- function(input, output, session) {
             )
           )
         )
+      } else if (!is.null(ptype) && ptype == "DimPlot") {
+        checkboxInput(ns("label_clusters"), "Label Cluster Names", value = FALSE)
       }
     })
     
@@ -972,7 +983,15 @@ server <- function(input, output, session) {
         selectizeInput(ns(inputId), label, choices = lv, selected = lv, multiple = TRUE,
                        options = list(plugins = list("drag_drop", "remove_button")))
       }
-      if (ptype %in% c("ViolinPlot", "DotPlot")) {
+      if (ptype == "DotPlot") {
+        feats <- input[[ns("feature")]]
+        tagList(
+          mk("group_order", "Group Order (drag to reorder)", input[[ns("group_by")]]),
+          if (length(feats) > 0) selectizeInput(ns("feature_order"), "Feature Order (drag to reorder)",
+                                                choices = feats, selected = feats, multiple = TRUE,
+                                                options = list(plugins = list("drag_drop", "remove_button")))
+        )
+      } else if (ptype == "ViolinPlot") {
         mk("group_order", "Group Order (drag to reorder)", input[[ns("group_by")]])
       } else if (ptype == "DimPlot") {
         mk("group_order", "Legend Order (drag to reorder)", input[[ns("group_by")]])
@@ -993,6 +1012,15 @@ server <- function(input, output, session) {
       grp <- input[[ns("group_by")]]
       
       if (ptype == "ClusterDistrBar") grp <- input[[ns("cdb_group2")]]
+      
+      if (ptype == "DotPlot") {
+        return(tagList(
+          colourpicker::colourInput(ns("dot_col_max"), "Max color", value = "#B2182B"),
+          colourpicker::colourInput(ns("dot_col_mid"), "Mid color", value = "#FFFFFF"),
+          colourpicker::colourInput(ns("dot_col_min"), "Min color", value = "#2166AC"),
+          numericInput(ns("dot_midpoint"), "Midpoint value (centers the color scale)", value = 0, step = 0.1)
+        ))
+      }
       
       if (is.null(grp) || grp %in% c("Default", "None")) {
         lvls <- levels(Idents(seurat_obj()))
@@ -1017,7 +1045,7 @@ server <- function(input, output, session) {
             style="width:100%; height:34px; border:1px solid #ccc; padding:0; cursor:pointer;",
             oninput = sprintf("var el = document.getElementById('%s'); if(el) { el.value = this.value; el.dispatchEvent(new Event('input', {bubbles: true})); }", ns(text_id))
           )),
-          column(4, 
+          column(6, 
             textInput(ns(text_id), label = NULL, value = "", placeholder = "#808080"),
             tags$script(HTML(sprintf("
               setTimeout(function() {
@@ -1032,8 +1060,7 @@ server <- function(input, output, session) {
                 }
               }, 100);
             ", ns(text_id), ns(picker_id))))
-          ),
-          column(2, actionButton(ns(apply_id), "Apply", style="padding:4px 8px; font-size:12px; margin-top:2px;"))
+          )
         )
       })
       

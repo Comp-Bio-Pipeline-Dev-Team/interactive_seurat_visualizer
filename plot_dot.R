@@ -82,7 +82,9 @@ plot_dot <- function(obj,
                     colors = NULL,
                     title = NULL,
                     show_legend = TRUE,
-                    flip = FALSE) {
+                    flip = FALSE,
+                    feature_order = NULL,
+                    midpoint = 0) {
   
   # Validate inputs
   if (!inherits(obj, "Seurat")) {
@@ -149,6 +151,10 @@ plot_dot <- function(obj,
   
   plot_df <- do.call(rbind, plot_data_list)
   
+  # Feature order: chosen order first, any others at the end (first feature at top, or left if flipped)
+  feat_levels <- if (is.null(feature_order)) features else c(feature_order[feature_order %in% features], setdiff(features, feature_order))
+  plot_df$feature <- factor(plot_df$feature, levels = if (isTRUE(flip)) feat_levels else rev(feat_levels))
+  
   # Keep the group order from the factor levels of the grouping variable (not alphabetical)
   group_levels <- if (is.factor(groups)) levels(groups) else sort(unique(as.character(groups)))
   plot_df$group <- factor(plot_df$group, levels = group_levels[group_levels %in% plot_df$group])
@@ -191,7 +197,7 @@ plot_dot <- function(obj,
   if (!is.null(colors)) {
     if (length(colors) == 3) {
       p <- p + ggplot2::scale_color_gradient2(low = colors[1], mid = colors[2], high = colors[3],
-                                              midpoint = 0, name = legend_title)
+                                              midpoint = midpoint, name = legend_title)
     } else if (length(colors) >= 2) {
       p <- p + ggplot2::scale_color_gradient(low = colors[1], high = colors[length(colors)],
                                              name = legend_title)
