@@ -104,11 +104,14 @@ plotControlUI <- function(id) {
             condition = sprintf("input['%s'] == 'DimPlot' || input['%s'] == 'FeaturePlot'", ns("plot_type"), ns("plot_type")),
             checkboxInput(ns("show_axes"), "Show X/Y Axes", value = TRUE)
           ),
-          textInput(ns("xlab"), "X-axis Label (optional)", value = ""),
-          textInput(ns("ylab"), "Y-axis Label (optional)", value = ""),
-          fluidRow(
-            column(6, numericInput(ns("axis_title_size"), "Axis Title Size", value = 14, min = 8, max = 30)),
-            column(6, sliderInput(ns("axis_text_size"), "Axis Text Tick Size", min = 8, max = 20, value = 10, step = 1))
+          conditionalPanel(
+            condition = sprintf("input['%s'] || (input['%s'] != 'DimPlot' && input['%s'] != 'FeaturePlot')", ns("show_axes"), ns("plot_type"), ns("plot_type")),
+            textInput(ns("xlab"), "X-axis Label (optional)", value = ""),
+            textInput(ns("ylab"), "Y-axis Label (optional)", value = ""),
+            fluidRow(
+              column(6, numericInput(ns("axis_title_size"), "Axis Title Size", value = 14, min = 8, max = 30)),
+              column(6, sliderInput(ns("axis_text_size"), "Axis Text Tick Size", min = 8, max = 20, value = 10, step = 1))
+            )
           )
         )
       )
@@ -743,11 +746,19 @@ server <- function(input, output, session) {
       
       # Hide x/y axes for DimPlot / FeaturePlot if requested
       if (ptype %in% c("DimPlot", "FeaturePlot") && isFALSE(input[[ns("show_axes")]])) {
-        p <- p & ggplot2::theme(
+        p <- p + ggplot2::theme(
           axis.line = ggplot2::element_blank(),
+          axis.line.x = ggplot2::element_blank(),
+          axis.line.y = ggplot2::element_blank(),
           axis.text = ggplot2::element_blank(),
+          axis.text.x = ggplot2::element_blank(),
+          axis.text.y = ggplot2::element_blank(),
           axis.ticks = ggplot2::element_blank(),
-          axis.title = ggplot2::element_blank()
+          axis.ticks.x = ggplot2::element_blank(),
+          axis.ticks.y = ggplot2::element_blank(),
+          axis.title = ggplot2::element_blank(),
+          axis.title.x = ggplot2::element_blank(),
+          axis.title.y = ggplot2::element_blank()
         )
       }
     }
