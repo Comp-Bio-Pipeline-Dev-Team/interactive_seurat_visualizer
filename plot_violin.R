@@ -140,7 +140,7 @@ plot_violin <- function(obj,
   
   # Create base plot
   p <- ggplot2::ggplot(plot_df, ggplot2::aes(x = group, y = expression, fill = group)) +
-    ggplot2::geom_violin(trim = FALSE, scale = "width", alpha = 0.7)
+    ggplot2::geom_violin(trim = TRUE, scale = "width", alpha = 0.7)
   
   # Add points if requested
   if (pt_size > 0) {

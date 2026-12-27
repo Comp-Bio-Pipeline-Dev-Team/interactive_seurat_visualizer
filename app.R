@@ -100,6 +100,10 @@ plotControlUI <- function(id) {
                                   "Top" = "top", "Bottom" = "bottom"),
                        selected = "right")
           ),
+          conditionalPanel(
+            condition = sprintf("input['%s'] == 'DimPlot' || input['%s'] == 'FeaturePlot'", ns("plot_type"), ns("plot_type")),
+            checkboxInput(ns("show_axes"), "Show X/Y Axes", value = TRUE)
+          ),
           textInput(ns("xlab"), "X-axis Label (optional)", value = ""),
           textInput(ns("ylab"), "Y-axis Label (optional)", value = ""),
           fluidRow(
@@ -209,6 +213,7 @@ main_app_navbar <- navbarPage(
             if (event.value === 'Plot 2') $('#plot2-container').addClass('active-plot');
             if (event.value === 'Plot 3') $('#plot3-container').addClass('active-plot');
             if (event.value === 'Plot 4') $('#plot4-container').addClass('active-plot');
+            if (event.value === 'Plot 5') $('#plot5-container').addClass('active-plot');
           }
         });
         
@@ -220,6 +225,7 @@ main_app_navbar <- navbarPage(
           if (plotId === 'plot2-container') tabName = 'Plot 2';
           if (plotId === 'plot3-container') tabName = 'Plot 3';
           if (plotId === 'plot4-container') tabName = 'Plot 4';
+          if (plotId === 'plot5-container') tabName = 'Plot 5';
           
           if (tabName) {
             // Switch to the corresponding tab
@@ -249,10 +255,11 @@ main_app_navbar <- navbarPage(
         tabPanel("Plot 2", plotControlUI("p2")),
         tabPanel("Plot 3", plotControlUI("p3")),
         tabPanel("Plot 4", plotControlUI("p4")),
+        tabPanel("Plot 5 (Wide)", value = "Plot 5", plotControlUI("p5")),
         
         tabPanel("Export",
            br(),
-           selectInput("export_target", "Target", choices = c("All Plots", "Plot 1", "Plot 2", "Plot 3", "Plot 4")),
+           selectInput("export_target", "Target", choices = c("All Plots", "Plot 1", "Plot 2", "Plot 3", "Plot 4", "Plot 5")),
            selectInput("export_format", "Format", choices = c("png", "pdf", "jpg")),
            numericInput("export_w", "Width", 12), 
            numericInput("export_h", "Height", 10),
@@ -283,6 +290,12 @@ main_app_navbar <- navbarPage(
         column(6, 
           div(style="text-align: center; font-weight: bold; color: #2c3e50; margin-bottom: 5px;", "Plot 4"),
           div(id="plot4-container", class="plot-container", plotOutput("plot4", height="400px"))
+        )
+      ),
+      fluidRow(
+        column(12,
+          div(style="text-align: center; font-weight: bold; color: #2c3e50; margin-bottom: 5px;", "Plot 5 (Wide)"),
+          div(id="plot5-container", class="plot-container", plotOutput("plot5", height="600px"))
         )
       )
     )
@@ -511,7 +524,7 @@ server <- function(input, output, session) {
         # Force UI updates
         # Ensure all feature dropdowns are updated with new symbols
         all_features <- c(rownames(obj), colnames(obj@meta.data))
-        lapply(c("p1","p2","p3","p4"), function(id) {
+        lapply(c("p1","p2","p3","p4","p5"), function(id) {
           updateSelectizeInput(session, paste0(id, "-feature"), choices=all_features, server = TRUE)
         })
         
@@ -727,6 +740,16 @@ server <- function(input, output, session) {
           axis.title.y = ggplot2::element_text(size = axis_title_sz, face = "bold")
         )
       }
+      
+      # Hide x/y axes for DimPlot / FeaturePlot if requested
+      if (ptype %in% c("DimPlot", "FeaturePlot") && isFALSE(input[[ns("show_axes")]])) {
+        p <- p & ggplot2::theme(
+          axis.line = ggplot2::element_blank(),
+          axis.text = ggplot2::element_blank(),
+          axis.ticks = ggplot2::element_blank(),
+          axis.title = ggplot2::element_blank()
+        )
+      }
     }
     
     # If p is still NULL, return a message
@@ -748,7 +771,7 @@ server <- function(input, output, session) {
   }
   
   # --- Dynamic UI ---
-  lapply(c("p1","p2","p3","p4"), function(id) {
+  lapply(c("p1","p2","p3","p4","p5"), function(id) {
     ns <- function(x) paste0(id, "-", x)
     
     output[[ns("dynamic_ui")]] <- renderUI({
@@ -1171,21 +1194,29 @@ server <- function(input, output, session) {
                              error=function(e) ggplot() + annotate("text", x=0, y=0, label="Configure plot settings", size=5, color="gray50") + theme_void())
   })
   
+  observe({
+    req(seurat_obj())
+    plot_list$p5 <- tryCatch(generate_plot("p5", seurat_obj()), 
+                             error=function(e) ggplot() + annotate("text", x=0, y=0, label="Configure plot settings", size=5, color="gray50") + theme_void())
+  })
+  
   output$plot1 <- renderPlot(plot_list$p1)
   output$plot2 <- renderPlot(plot_list$p2)
   output$plot3 <- renderPlot(plot_list$p3)
   output$plot4 <- renderPlot(plot_list$p4)
+  output$plot5 <- renderPlot(plot_list$p5)
   
   # --- Export ---
   output$download_plot <- downloadHandler(
     filename = function() paste0("seurat_plot_", Sys.Date(), ".", input$export_format),
     content = function(file) {
       tgt <- input$export_target
-      p <- if(tgt=="All Plots") (plot_list$p1 + plot_list$p2) / (plot_list$p3 + plot_list$p4)
+      p <- if(tgt=="All Plots") (plot_list$p1 + plot_list$p2) / (plot_list$p3 + plot_list$p4) / plot_list$p5
            else if(tgt=="Plot 1") plot_list$p1
            else if(tgt=="Plot 2") plot_list$p2
            else if(tgt=="Plot 3") plot_list$p3
            else if(tgt=="Plot 4") plot_list$p4
+           else if(tgt=="Plot 5") plot_list$p5
       
       ggsave(file, p, width=input$export_w, height=input$export_h, device=input$export_format)
     }
