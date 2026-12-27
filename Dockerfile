@@ -46,6 +46,7 @@ COPY plot_dimension_reduction.R /app/
 COPY plot_feature.R /app/
 COPY plot_violin.R /app/
 COPY plot_dot.R /app/
+COPY plot_heatmap.R /app/
 COPY ui_landing_page.R /app/
 COPY server_landing_page.R /app/
 COPY setup.R /app/

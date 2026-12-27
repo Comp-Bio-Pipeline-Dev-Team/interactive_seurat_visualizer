@@ -13,3 +13,4 @@
 5. Drop unused factor levels in all metadata on upload.
 6. Drag-and-drop group order for Violin/Dot (group_by), ClusterDistrBar X axis, and legend order for ClusterDistrBar and DimPlot. Unchosen groups go to the end, never dropped.
 7. DotPlot: reorder features; manual colors = Min/Mid/Max + midpoint (default 0). DimPlot: toggle to label cluster names. Remove "Apply" buttons for manual group colors (auto-update).
+8. Heatmap tab rebuild (leaving Visualization tab untouched): per-cell expression heatmap with gene Z-score across all cells as default; manual Min/Mid/Max color gradient with midpoint default 0; drag-and-drop gene and group ordering; row and column gaps with editable block labels; optional max cells per group downsampling; group annotation color bar; single full-width heatmap; export (png/pdf/jpg/svg, width/height/dpi).

@@ -24,6 +24,7 @@ source("plot_dimension_reduction.R")
 source("plot_feature.R")
 source("plot_violin.R")
 source("plot_dot.R")
+source("plot_heatmap.R")
 source("ui_landing_page.R")
 
 # --- Group ordering helpers ---
@@ -340,45 +341,98 @@ main_app_navbar <- navbarPage(
       sidebarPanel(
         width = 3,
         h4("Heatmap Settings"),
-        selectizeInput("hm_features", "Features (select multiple)", choices = NULL, multiple = TRUE, options = list(
-          placeholder = 'Type genes or metadata...'
+        selectizeInput("hm_features", "Features (genes, select multiple)", choices = NULL, multiple = TRUE, options = list(
+          placeholder = 'Type gene names...'
         )),
         selectInput("hm_group_by", "Group Cells By", choices = NULL),
-        selectInput("hm_scaling", "Scaling / Z-score", 
-                    choices = c("None (Real Expression)" = "none", 
-                                "Row Z-score" = "row")),
-        checkboxInput("hm_raster", "Rasterize", value = TRUE),
-        hr(),
-        h5("Annotation Colors"),
-        selectInput("hm_anno_color_source", "Color Source", choices = c("Default", "Palette", "Manual")),
-        conditionalPanel(
-          condition = "input.hm_anno_color_source == 'Palette'",
-          selectInput("hm_anno_palette", "Annotation Palette", 
-                      choices = list(
-                        "Viridis" = c("viridis", "magma", "plasma", "inferno", "cividis"),
-                        "RColorBrewer" = c("Set1", "Set2", "Set3", "Dark2", "Paired", "Pastel1", "Accent"),
-                        "MetBrewer" = names(MetBrewer::MetPalettes)
-                      ))
-        ),
-        conditionalPanel(
-          condition = "input.hm_anno_color_source == 'Manual'",
-          uiOutput("hm_manual_color_ui")
-        ),
-        
-        hr(),
-        h5("Dimensions & Aesthetics"),
         fluidRow(
-          column(6, numericInput("hm_width", "Width (in)", value = 12, min = 1, max = 50)),
-          column(6, numericInput("hm_height", "Height (in)", value = 14, min = 1, max = 50))
+          column(6, selectInput("hm_assay", "Assay", choices = "RNA", selected = "RNA")),
+          column(6, selectInput("hm_layer", "Layer", choices = c("data", "counts", "scale.data"), selected = "data"))
         ),
-        numericInput("hm_lines_width", "Gap Width", value = 1, min = 0, max = 10, step = 0.1),
-        selectInput("hm_palette", "Color Palette", 
-                    choices = c("Viridis" = "viridis", "Magma" = "magma", "Plasma" = "plasma", "Inferno" = "inferno", "Cividis" = "cividis", "Spectral" = "Spectral", "RdBu" = "RdBu", "RdYlBu" = "RdYlBu")),
-        numericInput("hm_font_size", "Gene Font Size", value = 10, min = 1, max = 20),
-        numericInput("hm_legend_font_size", "Legend Font Size", value = 10, min = 1, max = 20),
+        selectInput("hm_scaling", "Scaling / Z-score",
+                    choices = c("Row Z-score (across all cells)" = "row",
+                                "None (Real Expression)" = "none"),
+                    selected = "row"),
+        numericInput("hm_max_cells", "Max cells per group (blank = all)", value = NA, min = 1, step = 50),
+
+        hr(),
+        h5("Ordering"),
+        uiOutput("hm_gene_order_ui"),
+        uiOutput("hm_group_order_ui"),
+
+        hr(),
+        h5("Expression Colors"),
+        selectInput("hm_color_source", "Color Source", choices = c("Default", "Palette", "Manual"), selected = "Default"),
+        conditionalPanel(
+          condition = "input.hm_color_source == 'Palette'",
+          selectInput("hm_palette", "Color Palette",
+                      choices = list(
+                        "Diverging" = c("RdBu", "RdYlBu", "RdYlGn", "Spectral"),
+                        "Continuous" = c("viridis", "plasma", "magma", "inferno", "cividis", "Blues", "Reds", "Greens"),
+                        "MetBrewer" = names(MetBrewer::MetPalettes)
+                      ),
+                      selected = "RdBu"),
+          checkboxInput("hm_reverse_palette", "Reverse Palette Order", value = FALSE)
+        ),
+        conditionalPanel(
+          condition = "input.hm_color_source == 'Manual'",
+          colourpicker::colourInput("hm_col_max", "Max color", value = "#B2182B"),
+          colourpicker::colourInput("hm_col_mid", "Mid color", value = "#FFFFFF"),
+          colourpicker::colourInput("hm_col_min", "Min color", value = "#2166AC"),
+          numericInput("hm_midpoint", "Midpoint value (centers color scale)", value = 0, step = 0.1)
+        ),
+
+        hr(),
+        h5("Gaps & Block Labels"),
+        uiOutput("hm_row_gaps_ui"),
+        uiOutput("hm_row_block_labels_ui"),
+        uiOutput("hm_col_gaps_ui"),
+        uiOutput("hm_col_block_labels_ui"),
+        numericInput("hm_gap_size", "Gap Size (mm)", value = 2, min = 0, max = 20, step = 0.5),
+
+        hr(),
+        h5("Group Annotation Bar"),
+        checkboxInput("hm_show_anno_bar", "Show Group Annotation Bar", value = TRUE),
+        conditionalPanel(
+          condition = "input.hm_show_anno_bar",
+          selectInput("hm_anno_color_source", "Annotation Color Source", choices = c("Default", "Palette", "Manual")),
+          conditionalPanel(
+            condition = "input.hm_anno_color_source == 'Palette'",
+            selectInput("hm_anno_palette", "Annotation Palette",
+                        choices = list(
+                          "Viridis" = c("viridis", "magma", "plasma", "inferno", "cividis"),
+                          "RColorBrewer" = c("Set1", "Set2", "Set3", "Dark2", "Paired", "Pastel1", "Accent"),
+                          "MetBrewer" = names(MetBrewer::MetPalettes)
+                        ))
+          ),
+          conditionalPanel(
+            condition = "input.hm_anno_color_source == 'Manual'",
+            uiOutput("hm_manual_color_ui")
+          )
+        ),
+
+        hr(),
+        h5("Fonts"),
+        fluidRow(
+          column(6, numericInput("hm_font_size", "Gene Font Size", value = 10, min = 4, max = 24)),
+          column(6, numericInput("hm_group_font_size", "Group Font Size", value = 10, min = 4, max = 24))
+        ),
+        numericInput("hm_legend_font_size", "Legend Font Size", value = 10, min = 4, max = 24),
+
         br(),
         actionButton("run_hm", "Generate Heatmap", class = "btn-primary btn-block"),
+
         hr(),
+        h5("Export"),
+        selectInput("hm_export_format", "Format", choices = c("png", "pdf", "jpg", "svg"), selected = "png"),
+        fluidRow(
+          column(6, numericInput("hm_width", "Width (in)", value = 12, min = 1, max = 50)),
+          column(6, numericInput("hm_height", "Height (in)", value = 10, min = 1, max = 50))
+        ),
+        conditionalPanel(
+          condition = "input.hm_export_format == 'png' || input.hm_export_format == 'jpg'",
+          numericInput("hm_dpi", "DPI", value = 300, min = 72, max = 600, step = 50)
+        ),
         downloadButton("download_hm", "Download Heatmap", class = "btn-success btn-block")
       ),
       mainPanel(
@@ -1078,217 +1132,305 @@ server <- function(input, output, session) {
   observe({
     req(seurat_obj())
     obj <- seurat_obj()
-    all_features <- c(rownames(obj), colnames(obj@meta.data))
-    updateSelectizeInput(session, "hm_features", choices = all_features, server = TRUE)
+    assays <- names(obj@assays)
+    updateSelectInput(session, "hm_assay", choices = assays,
+                      selected = if ("RNA" %in% assays) "RNA" else assays[1])
   })
-  
+
+  observe({
+    req(seurat_obj())
+    obj <- seurat_obj()
+    assay <- if (!is.null(input$hm_assay) && input$hm_assay %in% names(obj@assays)) input$hm_assay else DefaultAssay(obj)
+    gene_choices <- rownames(obj[[assay]])
+    updateSelectizeInput(session, "hm_features", choices = gene_choices, server = TRUE)
+  })
+
   # Update heatmap metadata choices (categorical only)
   observe({
     req(seurat_obj())
     obj <- seurat_obj()
-    
-    # Get only categorical metadata columns
+
     categorical_cols <- names(obj@meta.data)[
       sapply(obj@meta.data, function(x) is.factor(x) || is.character(x))
     ]
-    
-    updateSelectInput(session, "hm_group_by", choices = categorical_cols, 
-                     selected = if("seurat_clusters" %in% categorical_cols) "seurat_clusters" else categorical_cols[1])
+
+    updateSelectInput(session, "hm_group_by", choices = categorical_cols,
+                      selected = if ("seurat_clusters" %in% categorical_cols) "seurat_clusters" else categorical_cols[1])
   })
-  
+
+  # Drag-and-drop Gene Order
+  output$hm_gene_order_ui <- renderUI({
+    feats <- input$hm_features
+    if (is.null(feats) || length(feats) == 0) return(NULL)
+    selectizeInput("hm_gene_order", "Gene Order (drag to reorder)",
+                   choices = feats, selected = feats, multiple = TRUE,
+                   options = list(plugins = list("drag_drop", "remove_button")))
+  })
+
+  # Drag-and-drop Group Order
+  output$hm_group_order_ui <- renderUI({
+    req(seurat_obj(), input$hm_group_by)
+    lvls <- get_group_levels(seurat_obj(), input$hm_group_by)
+    if (length(lvls) == 0) return(NULL)
+    selectizeInput("hm_group_order", "Group Order (drag to reorder)",
+                   choices = lvls, selected = lvls, multiple = TRUE,
+                   options = list(plugins = list("drag_drop", "remove_button")))
+  })
+
+  # Resolved ordered genes & groups (any removed items move to the end)
+  hm_ordered_genes <- reactive({
+    feats <- input$hm_features
+    if (is.null(feats) || length(feats) == 0) return(character(0))
+    ord <- input$hm_gene_order
+    if (!is.null(ord) && length(ord) > 0) {
+      c(ord[ord %in% feats], setdiff(feats, ord))
+    } else {
+      feats
+    }
+  })
+
+  hm_ordered_groups <- reactive({
+    req(seurat_obj(), input$hm_group_by)
+    lvls <- get_group_levels(seurat_obj(), input$hm_group_by)
+    if (length(lvls) == 0) return(character(0))
+    ord <- input$hm_group_order
+    if (!is.null(ord) && length(ord) > 0) {
+      c(ord[ord %in% lvls], setdiff(lvls, ord))
+    } else {
+      lvls
+    }
+  })
+
+  # Row gaps & editable row block labels
+  output$hm_row_gaps_ui <- renderUI({
+    genes <- hm_ordered_genes()
+    if (length(genes) < 2) return(NULL)
+    gap_choices <- head(genes, -1)
+    prev <- isolate(input$hm_row_gaps)
+    selectizeInput("hm_row_gaps", "Gap after these genes",
+                   choices = gap_choices,
+                   selected = intersect(prev, gap_choices),
+                   multiple = TRUE,
+                   options = list(placeholder = "Select genes...", plugins = list("remove_button")))
+  })
+
+  output$hm_row_block_labels_ui <- renderUI({
+    genes <- hm_ordered_genes()
+    gaps <- intersect(input$hm_row_gaps, head(genes, -1))
+    if (length(gaps) == 0) return(NULL)
+    n_blocks <- length(gaps) + 1
+    tagList(lapply(seq_len(n_blocks), function(i) {
+      id <- paste0("hm_row_block_lbl_", i)
+      prev <- isolate(input[[id]])
+      textInput(id, paste("Gene Block", i, "Label"),
+                value = if (!is.null(prev)) prev else paste("Gene Block", i))
+    }))
+  })
+
+  # Column gaps & editable column block labels
+  output$hm_col_gaps_ui <- renderUI({
+    grps <- hm_ordered_groups()
+    if (length(grps) < 2) return(NULL)
+    gap_choices <- head(grps, -1)
+    prev <- isolate(input$hm_col_gaps)
+    selectizeInput("hm_col_gaps", "Gap after these groups",
+                   choices = gap_choices,
+                   selected = intersect(prev, gap_choices),
+                   multiple = TRUE,
+                   options = list(placeholder = "Select groups...", plugins = list("remove_button")))
+  })
+
+  output$hm_col_block_labels_ui <- renderUI({
+    grps <- hm_ordered_groups()
+    gaps <- intersect(input$hm_col_gaps, head(grps, -1))
+    if (length(gaps) == 0) return(NULL)
+    n_blocks <- length(gaps) + 1
+    tagList(lapply(seq_len(n_blocks), function(i) {
+      id <- paste0("hm_col_block_lbl_", i)
+      prev <- isolate(input[[id]])
+      textInput(id, paste("Group Block", i, "Label"),
+                value = if (!is.null(prev)) prev else paste("Group Block", i))
+    }))
+  })
+
   # Manual annotation color UI
   output$hm_manual_color_ui <- renderUI({
     req(seurat_obj(), input$hm_group_by)
     req(input$hm_anno_color_source == "Manual")
-    
-    obj <- seurat_obj()
-    grp <- input$hm_group_by
-    lvls <- sort(unique(as.character(obj@meta.data[[grp]])))
-    
+
+    lvls <- hm_ordered_groups()
     if (length(lvls) > 50) return(p("Too many levels for manual colors"))
-    
+
     lapply(lvls, function(l) {
       safe_l <- make.names(l)
+      picker_id <- paste0("hm_col_picker_", safe_l)
+      text_id <- paste0("hm_col_text_", safe_l)
       fluidRow(
         style = "margin-bottom: 5px; align-items: center; display: flex;",
         column(4, tags$strong(paste("Color", l))),
-        column(3, tags$input(type="color", id=paste0("hm_col_picker_", safe_l), value="#808080", 
-                             style="width:100%; height:34px; border:1px solid #ccc; padding:0; cursor:pointer;")),
-        column(5, textInput(paste0("hm_col_text_", safe_l), label = NULL, value = "", placeholder = "#FF0000"))
+        column(3, tags$input(
+          type = "color",
+          id = picker_id,
+          value = "#808080",
+          style = "width:100%; height:34px; border:1px solid #ccc; padding:0; cursor:pointer;",
+          oninput = sprintf("var el = document.getElementById('%s'); if(el) { el.value = this.value; el.dispatchEvent(new Event('input', {bubbles: true})); }", text_id)
+        )),
+        column(5,
+          textInput(text_id, label = NULL, value = "", placeholder = "#808080"),
+          tags$script(HTML(sprintf("
+            setTimeout(function() {
+              var txt = document.getElementById('%s');
+              var picker = document.getElementById('%s');
+              if(txt && picker) {
+                txt.addEventListener('input', function(e) {
+                  if(/^#[0-9A-Fa-f]{6}$/i.test(e.target.value)) {
+                    picker.value = e.target.value;
+                  }
+                });
+              }
+            }, 100);
+          ", text_id, picker_id)))
+        )
       )
     })
   })
-  
+
   heatmap_obj <- reactiveVal(NULL)
-  
+
   observeEvent(input$run_hm, {
     req(seurat_obj(), input$hm_features)
-    
-    withProgress(message = "Generating Heatmap...", value = 0, {
+
+    withProgress(message = "Generating Heatmap...", value = 0.2, {
       tryCatch({
         obj <- seurat_obj()
+        assay <- if (!is.null(input$hm_assay) && input$hm_assay %in% names(obj@assays)) input$hm_assay else DefaultAssay(obj)
+        layer <- if (!is.null(input$hm_layer)) input$hm_layer else "data"
         feats <- input$hm_features
-        
-        # Check which features exist in the object
-        existing_feats <- feats[feats %in% c(rownames(obj), colnames(obj@meta.data))]
-        
-        # Get data matrix from 'data' layer
-        # Handle features that might be metadata vs genes
-        gene_feats <- existing_feats[existing_feats %in% rownames(obj)]
-        meta_feats <- existing_feats[existing_feats %in% colnames(obj@meta.data)]
-        
-        if (length(gene_feats) == 0) {
-          showNotification("Heatmap currently supports gene features from the 'data' layer", type="error")
-          return()
-        }
-        
-        # Extract data
-        mat <- as.matrix(GetAssayData(obj, assay = "RNA", layer = "data")[gene_feats, , drop = FALSE])
-        
-        # Apply manual scaling
-        scaling <- input$hm_scaling
-        legend_title <- "Expression"
-        if (scaling == "row") {
-          # Row Z-score: (x - mean(row)) / sd(row)
-          mat <- t(apply(mat, 1, function(x) {
-            if(sd(x) == 0) return(x - mean(x))
-            (x - mean(x)) / sd(x)
-          }))
-          legend_title <- "Row Z-score"
-        }
-        # Determine palette and mapping for viridis options
-        pal <- input$hm_palette
-        option_map <- list(viridis="D", magma="A", plasma="C", inferno="B", cividis="E")
-        
-        # Custom Heatmap using DoHeatmap requires a Seurat object with the data in scale.data
-        # We create a minimal temporary object for this purpose
-        tmp_obj <- subset(obj, features = gene_feats)
-        tmp_obj <- SetAssayData(tmp_obj, layer = "scale.data", new.data = mat)
-        
-        # 2. Determine annotation colors FIRST
-        anno_source <- input$hm_anno_color_source
-        grp <- input$hm_group_by
-        lvls <- sort(unique(as.character(obj@meta.data[[grp]])))
-        anno_cols <- NULL
-        
-        if (anno_source == "Palette") {
-          anno_pal <- input$hm_anno_palette
-          n <- length(lvls)
-          if (anno_pal %in% names(option_map)) {
-            anno_cols <- viridis::viridis(n, option = option_map[[anno_pal]])
-          } else if (anno_pal %in% names(MetBrewer::MetPalettes)) {
-            anno_cols <- MetBrewer::met.brewer(anno_pal, n)
-          } else {
-            max_n <- RColorBrewer::brewer.pal.info[anno_pal, "maxcolors"]
-            if (n <= max_n) {
-              anno_cols <- RColorBrewer::brewer.pal(n, anno_pal)
-            } else {
-              anno_cols <- colorRampPalette(RColorBrewer::brewer.pal(max_n, anno_pal))(n)
-            }
-          }
-          if (!is.null(anno_cols)) names(anno_cols) <- lvls
-        } else if (anno_source == "Manual") {
-          anno_cols <- sapply(lvls, function(l) {
-            safe_l <- make.names(l)
-            col_text <- input[[paste0("hm_col_text_", safe_l)]]
-            col_picker <- input[[paste0("hm_col_picker_", safe_l)]]
-            
-            if (!is.null(col_text) && trimws(col_text) != "") {
-              trimws(col_text)
-            } else if (!is.null(col_picker)) {
-              col_picker
-            } else {
-              "#808080"
-            }
-          })
-          names(anno_cols) <- lvls
+
+        # Warn if any selected feature is metadata rather than a gene in the assay
+        assay_genes <- rownames(obj[[assay]])
+        meta_feats <- setdiff(feats, assay_genes)
+        if (length(meta_feats) > 0) {
+          showNotification(
+            paste("Skipping non-gene feature(s) not in assay:", paste(meta_feats, collapse = ", ")),
+            type = "warning", duration = 5
+          )
         }
 
-        # 3. Generate Heatmap with correct colors and gap size
-        # DEFINITIVE FIX: Override standard segment defaults to white globally for this call
-        orig_segment_color <- get_geom_defaults("segment")$colour
-        update_geom_defaults("segment", list(colour = "white"))
-        
-        p <- tryCatch({
-          DoHeatmap(
-            tmp_obj, 
-            features = gene_feats, 
-            group.by = input$hm_group_by, 
-            group.colors = anno_cols, 
-            draw.lines = TRUE, 
-            lines.width = input$hm_lines_width, 
-            raster = input$hm_raster,
-            size = input$hm_font_size / 2.5
-          )
-        }, finally = {
-          # Restore original default
-          update_geom_defaults("segment", list(colour = orig_segment_color))
-        })
-        
-        if (!is.null(p)) {
-          # 4. Apply expression color palette
-          if (pal %in% names(option_map)) {
-            p <- p + scale_fill_viridis(option = option_map[[pal]], name = legend_title)
-          } else if (pal %in% c("RdBu", "RdYlBu", "RdYlGn", "Spectral")) {
-            p <- p + scale_fill_gradient2(
-              low = rev(RColorBrewer::brewer.pal(n = 11, name = pal))[1], 
-              mid = "white", 
-              high = rev(RColorBrewer::brewer.pal(n = 11, name = pal))[11], 
-              midpoint = 0, name = legend_title)
-          } else {
-            p <- p + scale_fill_gradientn(colors = rev(RColorBrewer::brewer.pal(n = 11, name = pal)), name = legend_title)
+        ord_genes <- hm_ordered_genes()
+        ord_groups <- hm_ordered_groups()
+
+        # Resolve annotation colors
+        anno_source <- input$hm_anno_color_source
+        anno_cols <- NULL
+        if (isTRUE(input$hm_show_anno_bar) && length(ord_groups) > 0) {
+          if (identical(anno_source, "Palette") && !is.null(input$hm_anno_palette)) {
+            anno_cols <- get_palette_colors(input$hm_anno_palette, length(ord_groups),
+                                            named = TRUE, level_names = ord_groups)
+          } else if (identical(anno_source, "Manual")) {
+            valid_color <- function(x) {
+              tryCatch({ grDevices::col2rgb(x); TRUE }, error = function(e) FALSE)
+            }
+            anno_cols <- sapply(ord_groups, function(l) {
+              safe_l <- make.names(l)
+              col_text <- input[[paste0("hm_col_text_", safe_l)]]
+              if (!is.null(col_text) && trimws(col_text) != "" && valid_color(trimws(col_text))) {
+                trimws(col_text)
+              } else {
+                "#808080"
+              }
+            })
+            names(anno_cols) <- ord_groups
           }
-          
-          # 5. Fix: Change separation lines from grey to white and set background to white
-          # Fallback: Intensive search through all list elements for grey/gray and converting to white
-          p$layers <- lapply(p$layers, function(l) {
-            # 1. Check aes_params
-            if (!is.null(l$aes_params$colour) && is.character(l$aes_params$colour)) {
-              if (tolower(l$aes_params$colour) %in% c("grey", "gray", "grey50", "gray50", "#7f7f7f", "#808080", "grey80", "gray80")) {
-                l$aes_params$colour <- "white"
-              }
-            }
-            # 2. Check geom_params if it exists
-            if (!is.null(l$geom_params$colour) && is.character(l$geom_params$colour)) {
-              if (tolower(l$geom_params$colour) %in% c("grey", "gray", "grey50", "gray50", "#7f7f7f", "#808080")) {
-                l$geom_params$colour <- "white"
-              }
-            }
-            return(l)
-          })
-          
-          p <- p + theme(
-            panel.background = element_rect(fill = "white", colour = "white"),
-            plot.background = element_rect(fill = "white", colour = "white"),
-            panel.grid = element_blank(),
-            # Fonts
-            axis.text.y = element_text(size = input$hm_font_size),
-            legend.text = element_text(size = input$hm_legend_font_size),
-            legend.title = element_text(size = input$hm_legend_font_size)
-          )
         }
-        
+
+        # Gather editable block labels
+        row_gaps <- intersect(input$hm_row_gaps, head(ord_genes, -1))
+        row_block_labels <- if (length(row_gaps) > 0) {
+          vapply(seq_len(length(row_gaps) + 1), function(i) {
+            val <- input[[paste0("hm_row_block_lbl_", i)]]
+            if (is.null(val)) paste("Gene Block", i) else as.character(val)
+          }, character(1))
+        } else {
+          NULL
+        }
+
+        col_gaps <- intersect(input$hm_col_gaps, head(ord_groups, -1))
+        col_block_labels <- if (length(col_gaps) > 0) {
+          vapply(seq_len(length(col_gaps) + 1), function(i) {
+            val <- input[[paste0("hm_col_block_lbl_", i)]]
+            if (is.null(val)) paste("Group Block", i) else as.character(val)
+          }, character(1))
+        } else {
+          NULL
+        }
+
+        incProgress(0.4, detail = "Rendering plot...")
+        p <- plot_heatmap(
+          obj = obj,
+          features = feats,
+          group_by = input$hm_group_by,
+          assay = assay,
+          layer = layer,
+          scaling = if (!is.null(input$hm_scaling)) input$hm_scaling else "row",
+          gene_order = ord_genes,
+          group_order = ord_groups,
+          max_cells_per_group = input$hm_max_cells,
+          color_source = if (!is.null(input$hm_color_source)) input$hm_color_source else "Default",
+          palette_name = input$hm_palette,
+          reverse_palette = isTRUE(input$hm_reverse_palette),
+          manual_colors = c(
+            if (!is.null(input$hm_col_min)) input$hm_col_min else "#2166AC",
+            if (!is.null(input$hm_col_mid)) input$hm_col_mid else "#FFFFFF",
+            if (!is.null(input$hm_col_max)) input$hm_col_max else "#B2182B"
+          ),
+          midpoint = if (!is.null(input$hm_midpoint) && !is.na(input$hm_midpoint)) input$hm_midpoint else 0,
+          row_gaps_after = row_gaps,
+          col_gaps_after = col_gaps,
+          row_block_labels = row_block_labels,
+          col_block_labels = col_block_labels,
+          gap_size = if (!is.null(input$hm_gap_size) && !is.na(input$hm_gap_size)) input$hm_gap_size else 2,
+          show_anno_bar = isTRUE(input$hm_show_anno_bar),
+          anno_colors = anno_cols,
+          gene_font_size = if (!is.null(input$hm_font_size)) input$hm_font_size else 10,
+          group_font_size = if (!is.null(input$hm_group_font_size)) input$hm_group_font_size else 10,
+          legend_font_size = if (!is.null(input$hm_legend_font_size)) input$hm_legend_font_size else 10
+        )
+
         heatmap_obj(p)
-        showNotification("Heatmap generated!", type="message")
+        incProgress(0.4, detail = "Done")
+        showNotification("Heatmap generated!", type = "message")
       }, error = function(e) {
-        showNotification(paste("Heatmap error:", e$message), type="error")
+        showNotification(paste("Heatmap error:", e$message), type = "error")
       })
     })
   })
-  
+
   output$heatmap_plot <- renderPlot({
     req(heatmap_obj())
     heatmap_obj()
   })
-  
+
   output$download_hm <- downloadHandler(
-    filename = function() { paste0("heatmap_", Sys.Date(), ".pdf") },
+    filename = function() {
+      fmt <- if (!is.null(input$hm_export_format)) input$hm_export_format else "png"
+      paste0("heatmap_", Sys.Date(), ".", fmt)
+    },
     content = function(file) {
       req(heatmap_obj())
-      ggsave(file, heatmap_obj(), width = input$hm_width, height = input$hm_height, units = "in")
+      fmt <- if (!is.null(input$hm_export_format)) input$hm_export_format else "png"
+      dev <- if (fmt == "jpg") "jpeg" else fmt
+      w <- if (!is.null(input$hm_width) && !is.na(input$hm_width)) input$hm_width else 12
+      h <- if (!is.null(input$hm_height) && !is.na(input$hm_height)) input$hm_height else 10
+      dpi_val <- if (!is.null(input$hm_dpi) && !is.na(input$hm_dpi)) input$hm_dpi else 300
+      if (fmt %in% c("png", "jpg")) {
+        ggsave(file, heatmap_obj(), width = w, height = h, units = "in", device = dev, dpi = dpi_val)
+      } else {
+        ggsave(file, heatmap_obj(), width = w, height = h, units = "in", device = dev)
+      }
     }
   )
-  
+
   # --- Render Plots ---
   plot_list <- reactiveValues()
   
