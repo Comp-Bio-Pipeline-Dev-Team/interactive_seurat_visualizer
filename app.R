@@ -344,9 +344,9 @@ main_app_navbar <- navbarPage(
         selectizeInput("hm_features", "Features (genes, select multiple)", choices = NULL, multiple = TRUE, options = list(
           placeholder = 'Type gene names...'
         )),
-        selectInput("hm_group_by", "Group Cells By", choices = NULL),
+        uiOutput("hm_group_by_ui"),
         fluidRow(
-          column(6, selectInput("hm_assay", "Assay", choices = "RNA", selected = "RNA")),
+          column(6, uiOutput("hm_assay_ui")),
           column(6, selectInput("hm_layer", "Layer", choices = c("data", "counts", "scale.data"), selected = "data"))
         ),
         selectInput("hm_scaling", "Scaling / Z-score",
@@ -418,9 +418,6 @@ main_app_navbar <- navbarPage(
           column(6, numericInput("hm_group_font_size", "Group Font Size", value = 10, min = 4, max = 24))
         ),
         numericInput("hm_legend_font_size", "Legend Font Size", value = 10, min = 4, max = 24),
-
-        br(),
-        actionButton("run_hm", "Generate Heatmap", class = "btn-primary btn-block"),
 
         hr(),
         h5("Export"),
@@ -1129,33 +1126,31 @@ server <- function(input, output, session) {
   })
   
   # --- Heatmap Logic ---
-  observe({
+  output$hm_assay_ui <- renderUI({
     req(seurat_obj())
-    obj <- seurat_obj()
-    assays <- names(obj@assays)
-    updateSelectInput(session, "hm_assay", choices = assays,
-                      selected = if ("RNA" %in% assays) "RNA" else assays[1])
+    assays <- names(seurat_obj()@assays)
+    selectInput("hm_assay", "Assay", choices = assays,
+                selected = if ("RNA" %in% assays) "RNA" else assays[1])
   })
 
-  observe({
+  output$hm_group_by_ui <- renderUI({
     req(seurat_obj())
+    obj <- seurat_obj()
+    categorical_metas <- c("Default", colnames(obj@meta.data)[
+      sapply(obj@meta.data, function(x) is.factor(x) || is.character(x))
+    ])
+    selectInput("hm_group_by", "Group Cells By", choices = categorical_metas,
+                selected = if ("seurat_clusters" %in% categorical_metas) "seurat_clusters" else "Default")
+  })
+
+  observeEvent(list(app_ready(), seurat_obj(), input$hm_assay, input$main_nav), {
+    req(app_ready(), seurat_obj())
     obj <- seurat_obj()
     assay <- if (!is.null(input$hm_assay) && input$hm_assay %in% names(obj@assays)) input$hm_assay else DefaultAssay(obj)
     gene_choices <- rownames(obj[[assay]])
-    updateSelectizeInput(session, "hm_features", choices = gene_choices, server = TRUE)
-  })
-
-  # Update heatmap metadata choices (categorical only)
-  observe({
-    req(seurat_obj())
-    obj <- seurat_obj()
-
-    categorical_cols <- names(obj@meta.data)[
-      sapply(obj@meta.data, function(x) is.factor(x) || is.character(x))
-    ]
-
-    updateSelectInput(session, "hm_group_by", choices = categorical_cols,
-                      selected = if ("seurat_clusters" %in% categorical_cols) "seurat_clusters" else categorical_cols[1])
+    prev <- isolate(input$hm_features)
+    keep <- if (!is.null(prev)) intersect(prev, gene_choices) else NULL
+    updateSelectizeInput(session, "hm_features", choices = gene_choices, selected = keep, server = TRUE)
   })
 
   # Drag-and-drop Gene Order
@@ -1295,120 +1290,107 @@ server <- function(input, output, session) {
     })
   })
 
-  heatmap_obj <- reactiveVal(NULL)
+  heatmap_plot_reactive <- reactive({
+    req(seurat_obj())
+    feats <- input$hm_features
+    if (is.null(feats) || length(feats) == 0) {
+      return(ggplot() + annotate("text", x = 0, y = 0,
+                                 label = "Select one or more genes to display the heatmap",
+                                 size = 5, color = "gray50") + theme_void())
+    }
 
-  observeEvent(input$run_hm, {
-    req(seurat_obj(), input$hm_features)
+    tryCatch({
+      obj <- seurat_obj()
+      assay <- if (!is.null(input$hm_assay) && input$hm_assay %in% names(obj@assays)) input$hm_assay else DefaultAssay(obj)
+      layer <- if (!is.null(input$hm_layer)) input$hm_layer else "data"
 
-    withProgress(message = "Generating Heatmap...", value = 0.2, {
-      tryCatch({
-        obj <- seurat_obj()
-        assay <- if (!is.null(input$hm_assay) && input$hm_assay %in% names(obj@assays)) input$hm_assay else DefaultAssay(obj)
-        layer <- if (!is.null(input$hm_layer)) input$hm_layer else "data"
-        feats <- input$hm_features
+      ord_genes <- hm_ordered_genes()
+      ord_groups <- hm_ordered_groups()
 
-        # Warn if any selected feature is metadata rather than a gene in the assay
-        assay_genes <- rownames(obj[[assay]])
-        meta_feats <- setdiff(feats, assay_genes)
-        if (length(meta_feats) > 0) {
-          showNotification(
-            paste("Skipping non-gene feature(s) not in assay:", paste(meta_feats, collapse = ", ")),
-            type = "warning", duration = 5
-          )
-        }
-
-        ord_genes <- hm_ordered_genes()
-        ord_groups <- hm_ordered_groups()
-
-        # Resolve annotation colors
-        anno_source <- input$hm_anno_color_source
-        anno_cols <- NULL
-        if (isTRUE(input$hm_show_anno_bar) && length(ord_groups) > 0) {
-          if (identical(anno_source, "Palette") && !is.null(input$hm_anno_palette)) {
-            anno_cols <- get_palette_colors(input$hm_anno_palette, length(ord_groups),
-                                            named = TRUE, level_names = ord_groups)
-          } else if (identical(anno_source, "Manual")) {
-            valid_color <- function(x) {
-              tryCatch({ grDevices::col2rgb(x); TRUE }, error = function(e) FALSE)
-            }
-            anno_cols <- sapply(ord_groups, function(l) {
-              safe_l <- make.names(l)
-              col_text <- input[[paste0("hm_col_text_", safe_l)]]
-              if (!is.null(col_text) && trimws(col_text) != "" && valid_color(trimws(col_text))) {
-                trimws(col_text)
-              } else {
-                "#808080"
-              }
-            })
-            names(anno_cols) <- ord_groups
+      # Resolve annotation colors
+      anno_source <- input$hm_anno_color_source
+      anno_cols <- NULL
+      if (isTRUE(input$hm_show_anno_bar) && length(ord_groups) > 0) {
+        if (identical(anno_source, "Palette") && !is.null(input$hm_anno_palette)) {
+          anno_cols <- get_palette_colors(input$hm_anno_palette, length(ord_groups),
+                                          named = TRUE, level_names = ord_groups)
+        } else if (identical(anno_source, "Manual")) {
+          valid_color <- function(x) {
+            tryCatch({ grDevices::col2rgb(x); TRUE }, error = function(e) FALSE)
           }
+          anno_cols <- sapply(ord_groups, function(l) {
+            safe_l <- make.names(l)
+            col_text <- input[[paste0("hm_col_text_", safe_l)]]
+            if (!is.null(col_text) && trimws(col_text) != "" && valid_color(trimws(col_text))) {
+              trimws(col_text)
+            } else {
+              "#808080"
+            }
+          })
+          names(anno_cols) <- ord_groups
         }
+      }
 
-        # Gather editable block labels
-        row_gaps <- intersect(input$hm_row_gaps, head(ord_genes, -1))
-        row_block_labels <- if (length(row_gaps) > 0) {
-          vapply(seq_len(length(row_gaps) + 1), function(i) {
-            val <- input[[paste0("hm_row_block_lbl_", i)]]
-            if (is.null(val)) paste("Gene Block", i) else as.character(val)
-          }, character(1))
-        } else {
-          NULL
-        }
+      # Gather editable block labels
+      row_gaps <- intersect(input$hm_row_gaps, head(ord_genes, -1))
+      row_block_labels <- if (length(row_gaps) > 0) {
+        vapply(seq_len(length(row_gaps) + 1), function(i) {
+          val <- input[[paste0("hm_row_block_lbl_", i)]]
+          if (is.null(val)) paste("Gene Block", i) else as.character(val)
+        }, character(1))
+      } else {
+        NULL
+      }
 
-        col_gaps <- intersect(input$hm_col_gaps, head(ord_groups, -1))
-        col_block_labels <- if (length(col_gaps) > 0) {
-          vapply(seq_len(length(col_gaps) + 1), function(i) {
-            val <- input[[paste0("hm_col_block_lbl_", i)]]
-            if (is.null(val)) paste("Group Block", i) else as.character(val)
-          }, character(1))
-        } else {
-          NULL
-        }
+      col_gaps <- intersect(input$hm_col_gaps, head(ord_groups, -1))
+      col_block_labels <- if (length(col_gaps) > 0) {
+        vapply(seq_len(length(col_gaps) + 1), function(i) {
+          val <- input[[paste0("hm_col_block_lbl_", i)]]
+          if (is.null(val)) paste("Group Block", i) else as.character(val)
+        }, character(1))
+      } else {
+        NULL
+      }
 
-        incProgress(0.4, detail = "Rendering plot...")
-        p <- plot_heatmap(
-          obj = obj,
-          features = feats,
-          group_by = input$hm_group_by,
-          assay = assay,
-          layer = layer,
-          scaling = if (!is.null(input$hm_scaling)) input$hm_scaling else "row",
-          gene_order = ord_genes,
-          group_order = ord_groups,
-          max_cells_per_group = input$hm_max_cells,
-          color_source = if (!is.null(input$hm_color_source)) input$hm_color_source else "Default",
-          palette_name = input$hm_palette,
-          reverse_palette = isTRUE(input$hm_reverse_palette),
-          manual_colors = c(
-            if (!is.null(input$hm_col_min)) input$hm_col_min else "#2166AC",
-            if (!is.null(input$hm_col_mid)) input$hm_col_mid else "#FFFFFF",
-            if (!is.null(input$hm_col_max)) input$hm_col_max else "#B2182B"
-          ),
-          midpoint = if (!is.null(input$hm_midpoint) && !is.na(input$hm_midpoint)) input$hm_midpoint else 0,
-          row_gaps_after = row_gaps,
-          col_gaps_after = col_gaps,
-          row_block_labels = row_block_labels,
-          col_block_labels = col_block_labels,
-          gap_size = if (!is.null(input$hm_gap_size) && !is.na(input$hm_gap_size)) input$hm_gap_size else 2,
-          show_anno_bar = isTRUE(input$hm_show_anno_bar),
-          anno_colors = anno_cols,
-          gene_font_size = if (!is.null(input$hm_font_size)) input$hm_font_size else 10,
-          group_font_size = if (!is.null(input$hm_group_font_size)) input$hm_group_font_size else 10,
-          legend_font_size = if (!is.null(input$hm_legend_font_size)) input$hm_legend_font_size else 10
-        )
-
-        heatmap_obj(p)
-        incProgress(0.4, detail = "Done")
-        showNotification("Heatmap generated!", type = "message")
-      }, error = function(e) {
-        showNotification(paste("Heatmap error:", e$message), type = "error")
-      })
+      plot_heatmap(
+        obj = obj,
+        features = feats,
+        group_by = input$hm_group_by,
+        assay = assay,
+        layer = layer,
+        scaling = if (!is.null(input$hm_scaling)) input$hm_scaling else "row",
+        gene_order = ord_genes,
+        group_order = ord_groups,
+        max_cells_per_group = input$hm_max_cells,
+        color_source = if (!is.null(input$hm_color_source)) input$hm_color_source else "Default",
+        palette_name = input$hm_palette,
+        reverse_palette = isTRUE(input$hm_reverse_palette),
+        manual_colors = c(
+          if (!is.null(input$hm_col_min)) input$hm_col_min else "#2166AC",
+          if (!is.null(input$hm_col_mid)) input$hm_col_mid else "#FFFFFF",
+          if (!is.null(input$hm_col_max)) input$hm_col_max else "#B2182B"
+        ),
+        midpoint = if (!is.null(input$hm_midpoint) && !is.na(input$hm_midpoint)) input$hm_midpoint else 0,
+        row_gaps_after = row_gaps,
+        col_gaps_after = col_gaps,
+        row_block_labels = row_block_labels,
+        col_block_labels = col_block_labels,
+        gap_size = if (!is.null(input$hm_gap_size) && !is.na(input$hm_gap_size)) input$hm_gap_size else 2,
+        show_anno_bar = isTRUE(input$hm_show_anno_bar),
+        anno_colors = anno_cols,
+        gene_font_size = if (!is.null(input$hm_font_size)) input$hm_font_size else 10,
+        group_font_size = if (!is.null(input$hm_group_font_size)) input$hm_group_font_size else 10,
+        legend_font_size = if (!is.null(input$hm_legend_font_size)) input$hm_legend_font_size else 10
+      )
+    }, error = function(e) {
+      ggplot() + annotate("text", x = 0, y = 0,
+                          label = paste("Heatmap error:", e$message),
+                          size = 4.5, color = "firebrick") + theme_void()
     })
   })
 
   output$heatmap_plot <- renderPlot({
-    req(heatmap_obj())
-    heatmap_obj()
+    heatmap_plot_reactive()
   })
 
   output$download_hm <- downloadHandler(
@@ -1417,16 +1399,17 @@ server <- function(input, output, session) {
       paste0("heatmap_", Sys.Date(), ".", fmt)
     },
     content = function(file) {
-      req(heatmap_obj())
+      p <- heatmap_plot_reactive()
+      req(p)
       fmt <- if (!is.null(input$hm_export_format)) input$hm_export_format else "png"
       dev <- if (fmt == "jpg") "jpeg" else fmt
       w <- if (!is.null(input$hm_width) && !is.na(input$hm_width)) input$hm_width else 12
       h <- if (!is.null(input$hm_height) && !is.na(input$hm_height)) input$hm_height else 10
       dpi_val <- if (!is.null(input$hm_dpi) && !is.na(input$hm_dpi)) input$hm_dpi else 300
       if (fmt %in% c("png", "jpg")) {
-        ggsave(file, heatmap_obj(), width = w, height = h, units = "in", device = dev, dpi = dpi_val)
+        ggsave(file, p, width = w, height = h, units = "in", device = dev, dpi = dpi_val)
       } else {
-        ggsave(file, heatmap_obj(), width = w, height = h, units = "in", device = dev)
+        ggsave(file, p, width = w, height = h, units = "in", device = dev)
       }
     }
   )
