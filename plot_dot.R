@@ -149,6 +149,10 @@ plot_dot <- function(obj,
   
   plot_df <- do.call(rbind, plot_data_list)
   
+  # Keep the group order from the factor levels of the grouping variable (not alphabetical)
+  group_levels <- if (is.factor(groups)) levels(groups) else sort(unique(as.character(groups)))
+  plot_df$group <- factor(plot_df$group, levels = group_levels[group_levels %in% plot_df$group])
+  
   # Apply scaling if requested
   if (scale_expression == "z-score") {
     # Z-score normalize average expression across groups for each feature

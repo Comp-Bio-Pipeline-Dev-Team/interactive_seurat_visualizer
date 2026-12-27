@@ -26,6 +26,32 @@ source("plot_violin.R")
 source("plot_dot.R")
 source("ui_landing_page.R")
 
+# --- Group ordering helpers ---
+# Reorder factor levels: chosen order first, any remaining levels appended at the end.
+reorder_group_levels <- function(x, order) {
+  lv <- if (is.factor(x)) levels(x) else sort(unique(as.character(x)))
+  new_lv <- c(order[order %in% lv], setdiff(lv, order))
+  factor(x, levels = new_lv)
+}
+
+apply_group_order <- function(obj, var, order) {
+  if (is.null(order) || length(order) == 0) return(obj)
+  if (is.null(var) || var == "Default") {
+    obj <- SeuratObject::`Idents<-`(obj, value = reorder_group_levels(Idents(obj), order))
+  } else if (var %in% colnames(obj@meta.data)) {
+    obj@meta.data[[var]] <- reorder_group_levels(obj@meta.data[[var]], order)
+  }
+  obj
+}
+
+# Name unnamed colors by their ORIGINAL level order so reordering keeps each group's color
+name_colors_by_level <- function(colors, lv) {
+  if (!is.null(colors) && is.null(names(colors)) && length(colors) == length(lv)) {
+    names(colors) <- lv
+  }
+  colors
+}
+
 # --- UI Helper ---
 plotControlUI <- function(id) {
   ns <- NS(id)
@@ -66,6 +92,9 @@ plotControlUI <- function(id) {
           
           # Orientation toggle for specific plot types
           uiOutput(ns("orientation_ui")),
+          
+          # Drag-and-drop group / legend ordering
+          uiOutput(ns("order_ui")),
           
           selectInput(ns("color_source"), "Color Source", choices = c("Default", "Palette", "Manual")),
           conditionalPanel(
@@ -412,6 +441,20 @@ server <- function(input, output, session) {
           return()
         }
         
+        # Drop unused factor levels (0-cell categories) in all metadata and identities
+        n_dropped <- 0
+        for (col in colnames(obj@meta.data)) {
+          if (is.factor(obj@meta.data[[col]])) {
+            before <- nlevels(obj@meta.data[[col]])
+            obj@meta.data[[col]] <- droplevels(obj@meta.data[[col]])
+            if (nlevels(obj@meta.data[[col]]) < before) n_dropped <- n_dropped + 1
+          }
+        }
+        obj <- SeuratObject::`Idents<-`(obj, value = droplevels(Idents(obj)))
+        if (n_dropped > 0) {
+          showNotification(paste("Dropped unused levels in", n_dropped, "metadata column(s)"), type="message", duration=4)
+        }
+        
         # Ensure RNA assay is default
         if ("RNA" %in% Assays(obj)) {
           DefaultAssay(obj) <- "RNA"
@@ -594,6 +637,19 @@ server <- function(input, output, session) {
     
     # Get colors using unified color system
     colors <- get_colors(id, obj, if(is.null(color_group_var)) "Default" else color_group_var)
+    
+    # Apply user-chosen group / legend order (anything not chosen goes to the end)
+    if (ptype %in% c("DimPlot", "ViolinPlot", "DotPlot")) {
+      grp_var <- input[[ns("group_by")]]
+      if (ptype != "DotPlot") {
+        colors <- name_colors_by_level(colors, get_group_levels(obj, if(is.null(grp_var)) "Default" else grp_var))
+      }
+      obj <- apply_group_order(obj, grp_var, input[[ns("group_order")]])
+    } else if (ptype == "ClusterDistrBar") {
+      colors <- name_colors_by_level(colors, get_group_levels(obj, input[[ns("cdb_group2")]]))
+      obj <- apply_group_order(obj, input[[ns("cdb_group1")]], input[[ns("group_order")]])
+      obj <- apply_group_order(obj, input[[ns("cdb_group2")]], input[[ns("legend_order")]])
+    }
     
     # Dispatch to appropriate plotting module
     p <- NULL
@@ -900,6 +956,31 @@ server <- function(input, output, session) {
               sliderInput(ns("count_size"), "Count Label Size", min=2, max=8, value=3, step=0.5)
             )
           )
+        )
+      }
+    })
+    
+    # Group / legend order UI (drag to reorder)
+    output[[ns("order_ui")]] <- renderUI({
+      req(seurat_obj())
+      ptype <- input[[ns("plot_type")]]
+      req(ptype)
+      obj <- seurat_obj()
+      mk <- function(inputId, label, var) {
+        lv <- get_group_levels(obj, if (is.null(var)) "Default" else var)
+        if (length(lv) == 0) return(NULL)
+        selectizeInput(ns(inputId), label, choices = lv, selected = lv, multiple = TRUE,
+                       options = list(plugins = list("drag_drop", "remove_button")))
+      }
+      if (ptype %in% c("ViolinPlot", "DotPlot")) {
+        mk("group_order", "Group Order (drag to reorder)", input[[ns("group_by")]])
+      } else if (ptype == "DimPlot") {
+        mk("group_order", "Legend Order (drag to reorder)", input[[ns("group_by")]])
+      } else if (ptype == "ClusterDistrBar") {
+        req(input[[ns("cdb_group1")]], input[[ns("cdb_group2")]])
+        tagList(
+          mk("group_order", "X-Axis (Sample) Order (drag to reorder)", input[[ns("cdb_group1")]]),
+          mk("legend_order", "Legend (Cluster) Order (drag to reorder)", input[[ns("cdb_group2")]])
         )
       }
     })
